@@ -1,0 +1,63 @@
+# ---------- Python
+__pycache__/
+*.py[cod]
+*.pyd
+*.so
+*.egg-info/
+.eggs/
+
+# ---------- Entornos virtuales
+.venv/
+venv/
+env/
+
+# ---------- Herramientas de calidad
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# ---------- Build y empaquetado (PyInstaller / Nuitka / Inno Setup)
+build/
+dist/
+*.spec.bak
+*.build/
+*.dist/
+*.onefile-build/
+nuitka-crash-report.xml
+packaging/output/
+
+# ---------- Modelos de IA (se descargan en el primer arranque, nunca se versionan)
+models/
+*.onnx
+*.pdmodel
+*.pdiparams
+*.bin
+*.safetensors
+*.traineddata
+
+# ---------- Secretos y configuración local
+.env
+.env.*
+!.env.example
+config.local.toml
+secrets/
+
+# ---------- Datos de ejecución
+logs/
+*.log
+captures/
+benchmarks/results/
+
+# ---------- IDE / sistema operativo
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
