@@ -1,0 +1,110 @@
+# Overlay Translator
+
+[![CI](https://github.com/JANL-05/overlay-translator/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/JANL-05/overlay-translator/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.12-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
+
+> **Estado:** pre-alfa (`v0.1.0`). Solo está listo el setup del repositorio. Consulta la [hoja de ruta](#hoja-de-ruta).
+
+## Características previstas
+
+- Captura de pantalla por GPU (Windows Graphics Capture / DXGI) con detección de cambios por hash: si la pantalla no cambia, no se procesa nada.
+- OCR intercambiable, optimizado para **japonés**: RapidOCR (modelos PP-OCR en ONNX), Windows OCR y Tesseract.
+- Traducción intercambiable: modelos locales offline (NLLB-200, OPUS-MT vía CTranslate2) o APIs en la nube (DeepL, OpenAI), con caché en memoria.
+- Overlay transparente, click-through y excluido de la propia captura; compatible con *Borderless Windowed*.
+- Selector de región, hotkeys globales, historial de diálogos y estilo de texto configurable.
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+    subgraph T1["Hilo de captura"]
+        CAP["CaptureBackend<br/>WGC · DXGI · mss"] --> DIFF{"¿Frame cambió?<br/>hash xxhash"}
+    end
+    DIFF -- no --> DROP(["descartar"])
+    DIFF -- sí --> Q1[["cola (último frame)"]]
+
+    subgraph T2["Hilo OCR"]
+        Q1 --> PRE["Preprocesamiento<br/>gris · binarizado · escalado"]
+        PRE --> OCR["OcrEngine<br/>RapidOCR · Windows OCR · Tesseract"]
+    end
+
+    OCR --> Q2[["cola de textos"]]
+
+    subgraph T3["Event loop asyncio"]
+        Q2 --> CACHE{"¿En caché?"}
+        CACHE -- no --> TR["Translator<br/>NLLB · OPUS-MT · DeepL · OpenAI"]
+        TR --> CACHE_W["guardar en caché"]
+    end
+
+    CACHE -- sí --> SIG
+    CACHE_W --> SIG["señal Qt en cola"]
+
+    subgraph T4["Hilo principal Qt"]
+        SIG --> OVL["Overlay click-through"]
+        SIG --> HIST["Historial"]
+    end
+```
+
+Cada etapa corre en su propio hilo y las colas guardan **solo el elemento más reciente**: si el OCR va más lento que la captura, se descartan frames intermedios en vez de acumular latencia. Más detalle en [`docs/architecture.md`](docs/architecture.md).
+
+## Requisitos
+
+- Windows 10 (2004 o posterior) u 11, 64 bits.
+- Juegos en modo **ventana sin bordes** (*Borderless Windowed*); la pantalla completa exclusiva no admite overlays externos.
+
+## Desarrollo
+
+Requisitos: [Git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/) y [GitHub CLI](https://cli.github.com/). uv instala automáticamente Python 3.12 para el proyecto.
+
+```powershell
+git clone https://github.com/JANL-05/overlay-translator.git
+cd overlay-translator
+uv sync                                     # crea .venv e instala dependencias
+uv run pre-commit install --install-hooks   # activa los hooks de calidad
+uv run overlay-translator --version
+```
+
+Comprobaciones (las mismas que ejecuta el CI):
+
+```powershell
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest --cov
+```
+
+Lee [`CONTRIBUTING.md`](CONTRIBUTING.md) para la estrategia de ramas y el formato de commits.
+
+## Estructura del repositorio
+
+```
+src/overlay_translator/
+├── core/          # captura, detección de cambios, pipeline
+├── ocr/           # motores OCR y preprocesamiento
+├── translators/   # motores de traducción y caché
+├── ui/            # overlay, selector de región, ajustes, bandeja
+├── utils/         # logging, tiempos, Win32
+└── config/        # configuración tipada
+tests/             # pruebas unitarias, de integración y benchmarks
+docs/              # arquitectura y decisiones (ADR)
+```
+
+## Hoja de ruta
+
+| Versión | Hito | Estado |
+|---|---|---|
+| `0.1.0` | Setup del repositorio, CI y calidad | ✅ |
+| `0.2.0` | Módulo 1: captura de pantalla ultrarrápida | ⏳ |
+| `0.3.0` | Módulo 2: overlay click-through y selector de región | ⏳ |
+| `0.4.0` | Módulo 3: OCR y preprocesamiento | ⏳ |
+| `0.5.0` | Módulo 4: traducción asíncrona con caché | ⏳ |
+| `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ⏳ |
+| `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ⏳ |
+
+## Licencia
+
+Código bajo licencia [MIT](LICENSE). Los modelos de IA se descargan por separado y conservan su propia licencia; por ejemplo, NLLB-200 es CC-BY-NC 4.0 (solo uso no comercial).
