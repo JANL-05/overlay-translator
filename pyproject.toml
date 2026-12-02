@@ -25,7 +25,13 @@ classifiers = [
 ]
 # Las dependencias de ejecución se añaden módulo a módulo con `uv add`,
 # para que cada PR muestre exactamente qué librerías introduce.
-dependencies = []
+# Módulo 1 (captura): numpy, mss, xxhash y dxcam (solo Windows).
+dependencies = [
+    "dxcam[winrt]>=0.3 ; sys_platform == 'win32'",
+    "mss>=10.2",
+    "numpy>=2.1",
+    "xxhash>=3.5",
+]
 
 [project.scripts]
 overlay-translator = "overlay_translator.__main__:main"
@@ -85,6 +91,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "PLR2004"]
+"scripts/**" = ["T20"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -95,18 +102,25 @@ line-ending = "lf"
 python_version = "3.12"
 strict = true
 mypy_path = "src"
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 warn_unreachable = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+[[tool.mypy.overrides]]
+# dxcam no publica py.typed; se usa tras una frontera tipada en dxcam_backend.py.
+module = ["dxcam", "dxcam.*"]
+ignore_missing_imports = true
 
 # ---------------------------------------------------------------- Pytest
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = [
     "windows: requiere APIs exclusivas de Windows",
     "benchmark: mediciones de latencia (lentas, se ejecutan aparte)",
+    "hardware: requiere una pantalla real; se omite en CI",
 ]
 
 [tool.coverage.run]
