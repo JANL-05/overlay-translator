@@ -1,0 +1,119 @@
+[project]
+name = "overlay-translator"
+dynamic = ["version"]
+description = "Traductor en tiempo real para videojuegos y aplicaciones mediante OCR y overlay transparente."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "JANL-05" }]
+requires-python = ">=3.12"
+keywords = ["ocr", "translation", "overlay", "games", "japanese", "real-time"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Japanese",
+    "Natural Language :: Spanish",
+    "Operating System :: Microsoft :: Windows :: Windows 10",
+    "Operating System :: Microsoft :: Windows :: Windows 11",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Games/Entertainment",
+    "Topic :: Text Processing :: Linguistic",
+    "Typing :: Typed",
+]
+# Las dependencias de ejecución se añaden módulo a módulo con `uv add`,
+# para que cada PR muestre exactamente qué librerías introduce.
+dependencies = []
+
+[project.scripts]
+overlay-translator = "overlay_translator.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/JANL-05/overlay-translator"
+Issues = "https://github.com/JANL-05/overlay-translator/issues"
+Changelog = "https://github.com/JANL-05/overlay-translator/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.15",
+    "pre-commit>=4.0",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.11",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/overlay_translator/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/overlay_translator"]
+
+# ---------------------------------------------------------------- Ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # isort
+    "N",        # pep8-naming
+    "UP",       # pyupgrade
+    "B",        # flake8-bugbear
+    "A",        # shadowing de builtins
+    "C4",       # comprehensions
+    "SIM",      # simplificaciones
+    "PTH",      # pathlib en vez de os.path
+    "PERF",     # anti-patrones de rendimiento
+    "RUF",      # reglas propias de ruff
+    "ANN",      # anotaciones de tipo obligatorias
+    "TC",       # imports solo para tipado
+    "PL",       # pylint
+    "T20",      # prohíbe print() olvidados
+]
+ignore = [
+    "PLR0913",  # muchos argumentos: habitual en constructores de motores
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN", "PLR2004"]
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "lf"
+
+# ---------------------------------------------------------------- Mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+files = ["src", "tests"]
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+# ---------------------------------------------------------------- Pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+    "windows: requiere APIs exclusivas de Windows",
+    "benchmark: mediciones de latencia (lentas, se ejecutan aparte)",
+]
+
+[tool.coverage.run]
+source = ["overlay_translator"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]

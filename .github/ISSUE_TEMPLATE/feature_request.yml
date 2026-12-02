@@ -1,0 +1,33 @@
+name: Propuesta de funcionalidad
+description: Sugiere una mejora o un nuevo motor.
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema
+      description: Qué necesidad o limitación resolvería.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+      description: Cómo imaginas que debería funcionar.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+  - type: checkboxes
+    id: area
+    attributes:
+      label: Área afectada
+      options:
+        - label: Captura
+        - label: OCR
+        - label: Traducción
+        - label: Overlay / UI
+        - label: Empaquetado
