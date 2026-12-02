@@ -1,0 +1,29 @@
+"""Configuración compartida de pytest."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Omite las pruebas ``hardware`` en CI y fuera de Windows.
+
+    Los runners de GitHub no tienen una pantalla con GPU real, así que esas pruebas
+    solo tienen sentido en el PC de desarrollo.
+    """
+    del config
+    reason: str | None = None
+    is_windows = sys.platform.startswith("win")
+    if os.environ.get("CI"):
+        reason = "requiere pantalla real (omitida en CI)"
+    elif not is_windows:
+        reason = "requiere Windows"
+    if reason is None:
+        return
+    skip = pytest.mark.skip(reason=reason)
+    for item in items:
+        if "hardware" in item.keywords:
+            item.add_marker(skip)

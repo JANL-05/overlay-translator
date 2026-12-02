@@ -6,6 +6,16 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- Captura de pantalla con backends intercambiables: DXGI y Windows Graphics Capture (vía dxcam) y mss como respaldo multiplataforma.
+- Detector de cambios entre fotogramas (hash xxh3 + diferencia tolerante) para no procesar pantallas idénticas.
+- `CaptureWorker`: hilo de captura a ritmo fijo con espera de estabilización para texto que aparece letra a letra.
+- `LatestSlot`: buzón "el último gana" entre etapas del pipeline.
+- Estadísticas de latencia con percentiles (`LatencyStats`).
+- Script `scripts/benchmark_capture.py` para comparar backends.
+- ADR-0002 sobre los backends de captura.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
