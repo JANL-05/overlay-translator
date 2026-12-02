@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** pre-alfa (`v0.1.0`). Solo está listo el setup del repositorio. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** pre-alfa (`v0.2.0`). Listos el setup del repositorio y la captura de pantalla. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -98,7 +98,7 @@ docs/              # arquitectura y decisiones (ADR)
 | Versión | Hito | Estado |
 |---|---|---|
 | `0.1.0` | Setup del repositorio, CI y calidad | ✅ |
-| `0.2.0` | Módulo 1: captura de pantalla ultrarrápida | ⏳ |
+| `0.2.0` | Módulo 1: captura de pantalla ultrarrápida ([benchmarks](docs/benchmarks.md)) | ✅ |
 | `0.3.0` | Módulo 2: overlay click-through y selector de región | ⏳ |
 | `0.4.0` | Módulo 3: OCR y preprocesamiento | ⏳ |
 | `0.5.0` | Módulo 4: traducción asíncrona con caché | ⏳ |
