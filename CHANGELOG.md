@@ -6,6 +6,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- Reconocimiento de texto japonés con RapidOCR y modelos PP-OCRv6: `small` incluido en el paquete (por defecto) y `medium` descargado bajo demanda, con verificación SHA256.
+- Motor alternativo Windows OCR (requiere el paquete de idioma japonés de Windows).
+- Lectura de diálogos horizontales, menús, texto vertical (columnas de derecha a izquierda) y filtro de furigana desactivable.
+- Agrupación de líneas en bloques y orden de lectura estable aunque las cajas se muevan algún píxel.
+- Preprocesamiento opcional (escalado, escala de grises, binarización Otsu o adaptativa), desactivado por defecto.
+- Hilo `OcrWorker` que solo publica cuando cambia el texto, con estadísticas de latencia (p50/p95) en el diagnóstico.
+- Submenú **Motor OCR** en la bandeja y sección `ocr` en la configuración.
+- ADR-0004 sobre la elección del motor OCR.
+
+### Changed
+
+- El overlay muestra ahora el texto japonés reconocido, a la espera del módulo de traducción.
+- `FrameBridge` se sustituye por `SlotBridge`, genérico para cualquier etapa del pipeline.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added

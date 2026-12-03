@@ -32,3 +32,14 @@ Mediciones de rendimiento por módulo. Cada tabla indica el comando con el que s
 3. **WGC es una alternativa válida** con latencias similares a DXGI y menor variabilidad en pantalla completa (p99 de 8.63 ms frente a 11.36 ms).
 4. **mss solo como respaldo:** 4 veces más lento y no llega a 60 FPS en pantalla completa.
 5. **El detector de cambios** cuesta 0.5 ms en una región de diálogo y 2.9 ms en pantalla completa. Con regiones grandes conviene un `sample_step` mayor.
+
+## Módulo 3: OCR
+
+Medido con RapidOCR (PP-OCRv6 small, CPU, 2 hilos) sobre las imágenes de `tests/fixtures/ocr`, en el entorno de desarrollo (2 núcleos virtuales, sin GPU). Son valores orientativos: repítelos en tu PC con el diagnóstico del overlay (p50/p95).
+
+| Imagen | Tamaño | Tiempo |
+|---|---|---|
+| Diálogo | 1920x300 | 220–260 ms |
+| Menú, vertical y furigana | regiones pequeñas | 50–140 ms |
+
+Con la detección por defecto de RapidOCR (`limit_type="min"`, 736) el diálogo tardaba entre 10 y 20 veces más; por eso se usa `limit_type="max"` con 960 (ver ADR-0004).
