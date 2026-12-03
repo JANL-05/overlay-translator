@@ -8,15 +8,19 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import ValidationError
 
+from overlay_translator.config.languages import LANGUAGES, language
 from overlay_translator.config.settings import (
     AppSettings,
     DisplayMode,
     HotkeySettings,
+    LlmSettings,
     OcrDevice,
     OcrEngineName,
     OcrModelSize,
     OverlaySettings,
     SettingsStore,
+    TranslationSettings,
+    TranslatorName,
     default_models_dir,
     default_settings_path,
 )
@@ -135,3 +139,45 @@ def test_ocr_settings_validated(tmp_path: Path) -> None:
 def test_models_dir_is_in_user_data_dir() -> None:
     assert default_models_dir().name == "models"
     assert default_models_dir().parent.name == "overlay-translator"
+
+
+def test_translation_defaults() -> None:
+    translation = AppSettings().translation
+    assert translation.engine is TranslatorName.DEEPL
+    assert (translation.source_language, translation.target_language) == ("ja", "es")
+    assert translation.llm.model == ""
+    assert translation.llm.base_url == "https://api.openai.com/v1"
+
+
+def test_llm_url_is_normalized() -> None:
+    assert LlmSettings(base_url=" http://localhost:11434/v1/ ").base_url == (
+        "http://localhost:11434/v1"
+    )
+    with pytest.raises(ValidationError):
+        LlmSettings(base_url="localhost:11434")
+
+
+def test_unknown_language_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError):
+        TranslationSettings(target_language="xx")
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"translation": {"target_language": "xx"}}))
+    assert SettingsStore(path).load().translation == AppSettings().translation
+
+
+def test_translation_settings_round_trip(tmp_path: Path) -> None:
+    store = SettingsStore(tmp_path / "settings.json")
+    llm = LlmSettings(base_url="http://localhost:1234/v1", model="gemma")
+    translation = TranslationSettings(engine=TranslatorName.LLM, target_language="en", llm=llm)
+    store.save(AppSettings(translation=translation))
+
+    assert store.load().translation == translation
+
+
+def test_every_language_has_engine_codes() -> None:
+    for code, entry in LANGUAGES.items():
+        assert entry.code == code
+        assert entry.deepl_source
+        assert entry.deepl_target
+        assert "_" in entry.nllb
+    assert language("ja").nllb == "jpn_Jpan"

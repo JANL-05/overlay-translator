@@ -17,6 +17,7 @@ from overlay_translator.config.settings import (
     OcrEngineName,
     OcrModelSize,
     SubtitlePosition,
+    TranslatorName,
 )
 
 if TYPE_CHECKING:
@@ -47,6 +48,16 @@ OCR_CHOICES: Final[tuple[tuple[str, str, OcrEngineName, OcrModelSize], ...]] = (
         OcrModelSize.MEDIUM,
     ),
     ("windows", "Windows OCR (ligero, sin vertical)", OcrEngineName.WINDOWS, OcrModelSize.SMALL),
+)
+
+
+# Opciones del submenú "Traducción": (motor, texto).
+TRANSLATION_CHOICES: Final[tuple[tuple[TranslatorName, str], ...]] = (
+    (TranslatorName.OFF, "Desactivada (solo japonés)"),
+    (TranslatorName.DEEPL, "DeepL (nube, recomendado)"),
+    (TranslatorName.GOOGLE, "Google Translate (nube)"),
+    (TranslatorName.LLM, "LLM: OpenAI, Ollama, LM Studio…"),
+    (TranslatorName.NLLB, "NLLB local (sin conexión, se descarga 630 MB)"),
 )
 
 
@@ -96,6 +107,8 @@ class TrayMenu(QObject):
     ocr_choice_selected = Signal(str)
     furigana_toggled = Signal(bool)
     match_colors_toggled = Signal(bool)
+    translator_selected = Signal(str)
+    configure_translation_requested = Signal()
     quit_requested = Signal()
 
     def __init__(self, settings: AppSettings, parent: QObject | None = None) -> None:
@@ -113,6 +126,7 @@ class TrayMenu(QObject):
 
         display_menu = self._build_display_menu()
         self._build_ocr_menu()
+        self._build_translation_menu()
 
         self.hotkeys_action = QAction("Configurar atajos…", self.menu)
         self.hotkeys_action.triggered.connect(self.configure_hotkeys_requested)
@@ -176,6 +190,25 @@ class TrayMenu(QObject):
         self.furigana_action.toggled.connect(self.furigana_toggled)
         ocr_menu.addAction(self.furigana_action)
 
+    def _build_translation_menu(self) -> None:
+        menu = self.menu.addMenu("Traducción")
+        self._translation_group = QActionGroup(self.menu)
+        self._translation_actions: dict[TranslatorName, QAction] = {}
+        for engine, label in TRANSLATION_CHOICES:
+            action = QAction(label, self.menu)
+            action.setCheckable(True)
+            action.setData(engine.value)
+            self._translation_group.addAction(action)
+            menu.addAction(action)
+            self._translation_actions[engine] = action
+        self._translation_group.triggered.connect(
+            lambda action: self.translator_selected.emit(str(action.data()))
+        )
+        menu.addSeparator()
+        self.translation_settings_action = QAction("Configurar traducción…", self.menu)
+        self.translation_settings_action.triggered.connect(self.configure_translation_requested)
+        menu.addAction(self.translation_settings_action)
+
     def apply_settings(self, settings: AppSettings) -> None:
         """Refleja la configuración en los textos y casillas del menú."""
         hotkeys = settings.hotkeys
@@ -188,6 +221,9 @@ class TrayMenu(QObject):
         self.diagnostics_action.setChecked(settings.overlay.show_diagnostics)
         self.diagnostics_action.blockSignals(False)
         _set_checked_silently(self.match_colors_action, settings.overlay.match_text_colors)
+        self._ocr_actions[ocr_choice_key(settings.ocr.engine, settings.ocr.model)].setChecked(True)
+        _set_checked_silently(self.furigana_action, settings.ocr.filter_furigana)
+        self._translation_actions[settings.translation.engine].setChecked(True)
 
     def set_overlay_visible(self, visible: bool) -> None:
         """Sincroniza la casilla con el estado real del overlay."""

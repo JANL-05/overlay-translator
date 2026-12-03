@@ -16,8 +16,9 @@ DATE_FORMAT: Final = "%H:%M:%S"
 # Librerías de terceros muy verbosas en DEBUG: comtypes registra cada Release()
 # de COM y dxcam vuelca una traza inofensiva al no poder instalar su manejador de
 # SIGTERM fuera del hilo principal (creamos la cámara en el hilo de captura a
-# propósito). Se limitan a WARNING para que --log-level DEBUG muestre lo nuestro.
-NOISY_LOGGERS: Final[tuple[str, ...]] = ("comtypes", "dxcam")
+# propósito). httpx registra cada petición en INFO. Se limitan a WARNING para que
+# --log-level DEBUG muestre lo nuestro.
+NOISY_LOGGERS: Final[tuple[str, ...]] = ("comtypes", "dxcam", "httpx", "httpcore")
 
 
 def configure_logging(level: LogLevel = "INFO") -> None:
