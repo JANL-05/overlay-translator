@@ -6,6 +6,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- Overlay transparente, *click-through*, siempre encima y excluido de la captura de pantalla.
+- Dos modos de visualización configurables: subtítulo (debajo o encima de la región) y sobre el texto original.
+- Selector de región por arrastre, con soporte multimonitor y escalado DPI.
+- Atajos globales configurables (`Ctrl+Alt+R`, `Ctrl+Alt+T` y `Ctrl+Alt+Q` por defecto) mediante `RegisterHotKey`, con un diálogo para cambiarlos.
+- Icono en la bandeja del sistema con el menú principal y diagnóstico de captura en el overlay.
+- Configuración persistente en JSON validada con pydantic (`%APPDATA%\overlay-translator\settings.json`).
+- Opciones `--settings` y `--capture-backend` en la línea de comandos.
+- ADR-0003 sobre el overlay y los atajos.
+
+### Changed
+
+- `overlay-translator` abre ahora la aplicación gráfica en lugar de solo registrar la versión.
+- Con el backend `auto`, las regiones fuera del monitor principal usan `mss`.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
