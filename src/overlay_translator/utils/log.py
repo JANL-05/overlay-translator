@@ -13,6 +13,12 @@ LOG_FORMAT: Final = (
 )
 DATE_FORMAT: Final = "%H:%M:%S"
 
+# Librerías de terceros muy verbosas en DEBUG: comtypes registra cada Release()
+# de COM y dxcam vuelca una traza inofensiva al no poder instalar su manejador de
+# SIGTERM fuera del hilo principal (creamos la cámara en el hilo de captura a
+# propósito). Se limitan a WARNING para que --log-level DEBUG muestre lo nuestro.
+NOISY_LOGGERS: Final[tuple[str, ...]] = ("comtypes", "dxcam")
+
 
 def configure_logging(level: LogLevel = "INFO") -> None:
     """Configura el logger raíz.
@@ -22,3 +28,5 @@ def configure_logging(level: LogLevel = "INFO") -> None:
     entre etapas sería casi imposible.
     """
     logging.basicConfig(level=level, format=LOG_FORMAT, datefmt=DATE_FORMAT, force=True)
+    for name in NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)

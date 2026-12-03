@@ -1,0 +1,112 @@
+"""Pruebas de la configuración persistente."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+from pydantic import ValidationError
+
+from overlay_translator.config.settings import (
+    AppSettings,
+    DisplayMode,
+    HotkeySettings,
+    OverlaySettings,
+    SettingsStore,
+    default_settings_path,
+)
+from overlay_translator.core.models import Region
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_defaults() -> None:
+    settings = AppSettings()
+    assert settings.hotkeys.as_actions() == {
+        "select_region": "Ctrl+Alt+R",
+        "toggle_overlay": "Ctrl+Alt+T",
+        "quit": "Ctrl+Alt+Q",
+    }
+    assert settings.overlay.display_mode is DisplayMode.SUBTITLE
+    assert settings.capture.region is None
+
+
+def test_default_path_is_in_user_config_dir() -> None:
+    path = default_settings_path()
+    assert path.name == "settings.json"
+    assert path.parent.name == "overlay-translator"
+
+
+def test_hotkeys_are_normalized() -> None:
+    assert HotkeySettings(quit="alt+ctrl+q").quit == "Ctrl+Alt+Q"
+
+
+def test_invalid_hotkey_rejected() -> None:
+    with pytest.raises(ValidationError):
+        HotkeySettings(quit="Q")
+
+
+@pytest.mark.parametrize("color", ["red", "#FFF", "#GGGGGG", "FFFFFF0"])
+def test_invalid_color_rejected(color: str) -> None:
+    with pytest.raises(ValidationError):
+        OverlaySettings(text_color=color)
+
+
+def test_color_is_uppercased() -> None:
+    assert OverlaySettings(text_color="#ffcc00").text_color == "#FFCC00"
+
+
+def test_settings_are_immutable() -> None:
+    with pytest.raises(ValidationError):
+        AppSettings().overlay.font_size_px = 40  # type: ignore[misc]
+
+
+def test_round_trip(tmp_path: Path) -> None:
+    store = SettingsStore(tmp_path / "cfg" / "settings.json")
+    original = AppSettings().model_copy(
+        update={
+            "overlay": OverlaySettings(display_mode=DisplayMode.INLINE, font_size_px=30),
+            "capture": AppSettings().capture.model_copy(
+                update={"region": Region(10, 20, 300, 400)}
+            ),
+        }
+    )
+    store.save(original)
+    loaded = store.load()
+    assert loaded == original
+    assert loaded.capture.region == Region(10, 20, 300, 400)
+    assert not store.path.with_suffix(".json.tmp").exists()
+
+
+def test_missing_file_gives_defaults(tmp_path: Path) -> None:
+    assert SettingsStore(tmp_path / "nope.json").load() == AppSettings()
+
+
+def test_corrupt_file_is_backed_up(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text("{ no es json", encoding="utf-8")
+    assert SettingsStore(path).load() == AppSettings()
+    assert not path.exists()
+    assert path.with_suffix(".json.bak").read_text(encoding="utf-8") == "{ no es json"
+
+
+def test_invalid_values_are_backed_up(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"overlay": {"font_size_px": 9999}}), encoding="utf-8")
+    assert SettingsStore(path).load() == AppSettings()
+    assert path.with_suffix(".json.bak").exists()
+
+
+def test_unknown_keys_are_ignored(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"future_option": 1, "overlay": {"font_size_px": 30}}))
+    assert SettingsStore(path).load().overlay.font_size_px == 30
+
+
+def test_invalid_region_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    payload = {"capture": {"region": {"left": 0, "top": 0, "width": 0, "height": 5}}}
+    path.write_text(json.dumps(payload))
+    assert SettingsStore(path).load().capture.region is None

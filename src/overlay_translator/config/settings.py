@@ -1,0 +1,164 @@
+"""Configuración tipada y persistente de la aplicación.
+
+Se guarda en JSON en la carpeta de configuración del usuario
+(``%APPDATA%\\overlay-translator\\settings.json`` en Windows). Se usa pydantic para
+validar cada campo al cargar: un archivo editado a mano con un valor inválido no
+debe tumbar la aplicación.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated, Final
+
+import platformdirs
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from overlay_translator.config.hotkeys import HotkeyParseError, parse_hotkey
+from overlay_translator.core.capture.factory import CaptureBackendName
+from overlay_translator.core.models import Region
+
+logger = logging.getLogger(__name__)
+
+APP_NAME: Final = "overlay-translator"
+_HEX_COLOR_LENGTH: Final = 7
+
+
+class DisplayMode(StrEnum):
+    """Dónde se dibuja la traducción."""
+
+    SUBTITLE = "subtitle"
+    """Panel tipo subtítulo junto a la región capturada; el original sigue visible."""
+    INLINE = "inline"
+    """Sobre cada bloque de texto original, tapándolo."""
+
+
+class SubtitlePosition(StrEnum):
+    """Lado de la región en el que se coloca el panel de subtítulos."""
+
+    BELOW = "below"
+    ABOVE = "above"
+
+
+class _Section(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+
+def _validate_hotkey(value: str) -> str:
+    try:
+        return parse_hotkey(value).text
+    except HotkeyParseError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+class HotkeySettings(_Section):
+    """Atajos globales, en el formato de Qt (``"Ctrl+Alt+R"``)."""
+
+    select_region: str = "Ctrl+Alt+R"
+    toggle_overlay: str = "Ctrl+Alt+T"
+    quit: str = "Ctrl+Alt+Q"
+
+    _normalize = field_validator("select_region", "toggle_overlay", "quit")(_validate_hotkey)
+
+    def as_actions(self) -> dict[str, str]:
+        """Devuelve ``{acción: atajo}``."""
+        return {
+            "select_region": self.select_region,
+            "toggle_overlay": self.toggle_overlay,
+            "quit": self.quit,
+        }
+
+
+class OverlaySettings(_Section):
+    """Aspecto y comportamiento del overlay."""
+
+    display_mode: DisplayMode = DisplayMode.SUBTITLE
+    subtitle_position: SubtitlePosition = SubtitlePosition.BELOW
+    font_family: str = "Segoe UI"
+    font_size_px: Annotated[int, Field(ge=8, le=96)] = 22
+    min_font_size_px: Annotated[int, Field(ge=6, le=48)] = 11
+    text_color: str = "#FFFFFF"
+    background_color: str = "#000000"
+    background_opacity: Annotated[float, Field(ge=0.0, le=1.0)] = 0.75
+    padding_px: Annotated[int, Field(ge=0, le=64)] = 10
+    corner_radius_px: Annotated[int, Field(ge=0, le=64)] = 8
+    show_diagnostics: bool = True
+
+    @field_validator("text_color", "background_color")
+    @classmethod
+    def _check_color(cls, value: str) -> str:
+        if len(value) != _HEX_COLOR_LENGTH or not value.startswith("#"):
+            msg = f"color inválido {value!r}; usa el formato #RRGGBB"
+            raise ValueError(msg)
+        int(value[1:], 16)  # lanza ValueError si no es hexadecimal
+        return value.upper()
+
+
+class CaptureSettings(_Section):
+    """Parámetros de la captura."""
+
+    backend: CaptureBackendName = "auto"
+    target_fps: Annotated[float, Field(gt=0, le=240)] = 30.0
+    settle_time_s: Annotated[float, Field(ge=0, le=5)] = 0.15
+    region: Region | None = None
+
+
+class AppSettings(_Section):
+    """Configuración completa."""
+
+    hotkeys: HotkeySettings = HotkeySettings()
+    overlay: OverlaySettings = OverlaySettings()
+    capture: CaptureSettings = CaptureSettings()
+
+
+def default_settings_path() -> Path:
+    """Ruta estándar del archivo de configuración para el usuario actual."""
+    return Path(platformdirs.user_config_dir(APP_NAME, appauthor=False)) / "settings.json"
+
+
+class SettingsStore:
+    """Lee y escribe :class:`AppSettings` en disco."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or default_settings_path()
+
+    def load(self) -> AppSettings:
+        """Carga la configuración.
+
+        Si el archivo no existe se usan los valores por defecto. Si está dañado o
+        no es válido, se conserva una copia ``.bak`` para no perder lo que el
+        usuario escribió y se arranca con los valores por defecto.
+        """
+        if not self.path.exists():
+            return AppSettings()
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+            return AppSettings.model_validate_json(raw)
+        except (OSError, ValidationError, ValueError) as exc:
+            backup = self.path.with_suffix(".json.bak")
+            logger.warning(
+                "Configuración inválida en %s (%s); se usan valores por defecto y se "
+                "guarda una copia en %s",
+                self.path,
+                exc,
+                backup,
+            )
+            try:
+                self.path.replace(backup)
+            except OSError:
+                logger.exception("No se pudo crear la copia de seguridad %s", backup)
+            return AppSettings()
+
+    def save(self, settings: AppSettings) -> None:
+        """Guarda de forma atómica: escribe en un temporal y lo renombra.
+
+        Así un cierre inesperado a mitad de escritura nunca deja un archivo cortado.
+        """
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".json.tmp")
+        payload = json.dumps(settings.model_dump(mode="json"), indent=2, ensure_ascii=False)
+        tmp.write_text(payload + "\n", encoding="utf-8")
+        tmp.replace(self.path)
