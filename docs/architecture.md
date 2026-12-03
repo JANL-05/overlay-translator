@@ -97,7 +97,7 @@ Escribe solo el hilo de traducción, cada hilo con su propia conexión y en modo
 
 ## Glosarios
 
-`GlossaryStore` (`core/glossary.py`) guarda los glosarios en la base y publica una instantánea inmutable del activo. El hilo de traducción la lee en cada lectura, busca los términos de cada frase con una expresión regular precompilada y pasa solo esos al motor (`Translator.translate(..., terms=...)`). La clave de caché de la frase añade la huella de sus términos. Cada motor decide cómo aplicarlos: prompt (LLM), etiquetas ignoradas (DeepL, Google) o sustitución (resto). Ver [ADR-0009](adr/0009-glosarios.md).
+`GlossaryStore` (`core/glossary.py`) guarda los glosarios en la base y publica una instantánea inmutable del activo. El hilo de traducción la lee en cada lectura, busca los términos de cada frase con una expresión regular precompilada y pasa solo esos al motor (`Translator.translate(..., terms=...)`). La clave de caché de la frase añade la huella de sus términos. Cada motor decide cómo aplicarlos: prompt (LLM), etiquetas ignoradas (DeepL, Google) o sustitución (resto). `core/term_suggestions.py` propone términos nuevos a partir del historial con expresiones regulares (hablante, tratamiento, katakana), en milisegundos y sin modelos. Ver [ADR-0009](adr/0009-glosarios.md).
 
 ## Ajustes
 

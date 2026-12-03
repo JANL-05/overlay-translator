@@ -30,8 +30,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION: Final = 2
-"""2: glosarios. Las tablas se crean con ``IF NOT EXISTS``, así que una base de la
-versión 1 se actualiza sola sin perder la caché ni el historial."""
+"""2: glosarios y sugerencias ignoradas.
+
+Las tablas se crean con ``IF NOT EXISTS`` en cada arranque, así que una base de
+la versión 1 se actualiza sola sin perder la caché ni el historial.
+"""
 BUSY_TIMEOUT_S: Final = 5.0
 
 _SCHEMA: Final = """
@@ -64,6 +67,12 @@ CREATE TABLE IF NOT EXISTS glossary_terms (
     source      TEXT NOT NULL,
     target      TEXT NOT NULL,
     note        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (glossary_id, source)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS glossary_ignored (
+    glossary_id INTEGER NOT NULL,
+    source      TEXT NOT NULL,
     PRIMARY KEY (glossary_id, source)
 ) WITHOUT ROWID;
 """

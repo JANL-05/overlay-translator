@@ -15,6 +15,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   - Importar y exportar CSV (UTF-8, separador `,` `;` o tabulador, compatible con Excel).
   - Cada motor aplica los términos a su manera: el LLM los recibe en el prompt, DeepL y Google los protegen con etiquetas que no traducen y NLLB los sustituye en el texto.
   - Editar un término retraduce lo que hay en pantalla y solo invalida en la caché las frases que lo contienen.
+- **Sugerencias de términos** (Glosarios → Sugerencias…): candidatos sacados de las últimas 5000 frases del historial.
+  - Detecta nombres antes de さん, くん, 様, 先輩…, nombres que aparecen solos como hablante (【アリス】, アリス「…」) y palabras en katakana repetidas.
+  - Cada sugerencia muestra cuántas frases la contienen y un ejemplo con su traducción, que también aparece en el diálogo al añadirla.
+  - **Ignorar** descarta una sugerencia para ese glosario; **Restaurar ignoradas** las recupera.
 - ADR-0009.
 
 ### Changed

@@ -547,6 +547,8 @@ def test_glossary_window_changes_update_main_window(controller: AppController) -
     combo = controller.main_window.glossary_combo
     assert [combo.itemData(i) for i in range(combo.count())] == ["", "Juego"]
     assert window.active_check.isChecked()
+    # La ventana recibe el historial: las sugerencias están disponibles.
+    assert window.suggest_button.isEnabled()
 
 
 def test_saved_glossary_is_restored(
