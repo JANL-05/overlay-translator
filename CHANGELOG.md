@@ -22,6 +22,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - El overlay muestra ahora el texto japonés reconocido, a la espera del módulo de traducción.
 - `FrameBridge` se sustituye por `SlotBridge`, genérico para cualquier etapa del pipeline.
 
+### Fixed
+
+- En el modo «Sobre el texto original», los bloques cercanos (como el nombre de quien habla y el diálogo en una novela visual) ya no se superponen: los bloques estrechos se ensanchan en vez de partirse en líneas y, si aun así chocan, se separan.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added
