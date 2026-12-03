@@ -1,4 +1,4 @@
-"""Base de datos SQLite local: caché de traducciones e historial de diálogos.
+"""Base de datos SQLite local: caché de traducciones, historial y glosarios.
 
 Por qué SQLite (de la biblioteca estándar) y no JSON u otro formato:
 
@@ -29,7 +29,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION: Final = 1
+SCHEMA_VERSION: Final = 2
+"""2: glosarios. Las tablas se crean con ``IF NOT EXISTS``, así que una base de la
+versión 1 se actualiza sola sin perder la caché ni el historial."""
 BUSY_TIMEOUT_S: Final = 5.0
 
 _SCHEMA: Final = """
@@ -50,6 +52,20 @@ CREATE TABLE IF NOT EXISTS history (
     translation TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS history_created_at ON history (created_at);
+
+CREATE TABLE IF NOT EXISTS glossaries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS glossary_terms (
+    glossary_id INTEGER NOT NULL,
+    source      TEXT NOT NULL,
+    target      TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (glossary_id, source)
+) WITHOUT ROWID;
 """
 
 

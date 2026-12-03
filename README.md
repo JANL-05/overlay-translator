@@ -133,6 +133,16 @@ Si algo falla, el registro está en `%LOCALAPPDATA%\overlay-translator\Logs\over
 
 La ventana no aparece en las capturas, así que el OCR nunca la lee.
 
+### Glosarios
+
+Un glosario fija cómo se traducen los nombres y términos de un juego: que 「桜」 sea siempre *Sakura* y no «cerezo», o que 「先輩」 quede como *senpai*. Crea uno por juego y elige el activo en la ventana principal (**Glosario**).
+
+- **Editar…** (o **Glosarios…** en la bandeja) abre la lista de términos: original, traducción y una nota opcional («protagonista», «ciudad») que ayuda al LLM.
+- En el **Historial**, selecciona una frase y pulsa **Añadir al glosario…**: el término llega prerrellenado; recórtalo para dejar solo el nombre.
+- **Importar CSV…** / **Exportar CSV…**: columnas `original`, `traduccion`, `nota` (la cabecera es opcional). Desde Excel, guarda como *CSV UTF-8*.
+
+Cómo lo usa cada motor: el **LLM** recibe los términos de la frase en sus instrucciones; **DeepL** y **Google** los mantienen sin traducir dentro de la frase; **NLLB** los sustituye en el texto original (funciona bien con nombres propios). Al editar el glosario, lo que hay en pantalla se vuelve a traducir.
+
 ### Motor OCR
 
 En la bandeja, **Motor OCR** permite elegir:
@@ -180,7 +190,7 @@ ollama pull qwen3:8b
 
 Después, en **Configurar traducción…**, elige el preajuste *Ollama (local)* y escribe el modelo (`qwen3:8b`). La primera petición tarda mientras Ollama carga el modelo en memoria. Ten en cuenta que un LLM local compite con el juego por la GPU.
 
-Las traducciones se guardan en una caché en memoria y en disco: un texto repetido se muestra al instante, también tras reiniciar la aplicación, y no gasta cuota. La caché y el historial están en `%LOCALAPPDATA%\overlay-translator\data.sqlite3`; para borrar la caché usa **Ajustes… → Rendimiento**.
+Las traducciones se guardan en una caché en memoria y en disco: un texto repetido se muestra al instante, también tras reiniciar la aplicación, y no gasta cuota. La caché, el historial y los glosarios están en `%LOCALAPPDATA%\overlay-translator\data.sqlite3`; para borrar la caché usa **Ajustes… → Rendimiento**.
 
 ## Desarrollo
 
@@ -223,7 +233,7 @@ El script ejecuta una prueba de humo dentro del binario (`OverlayTranslator.exe 
 
 ```
 src/overlay_translator/
-├── core/          # captura, detección de cambios, pipeline
+├── core/          # captura, detección de cambios, base local, historial y glosarios
 ├── ocr/           # motores OCR y preprocesamiento
 ├── translators/   # motores de traducción y caché
 ├── ui/            # overlay, selector de región, ajustes, bandeja
@@ -247,6 +257,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 | `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
+| `1.2.0` | Glosarios por juego (manual, historial y CSV) | 🚧 |
 
 ## Licencia
 

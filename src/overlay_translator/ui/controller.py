@@ -33,6 +33,7 @@ from overlay_translator.core.capture import (
     create_capture_backend,
 )
 from overlay_translator.core.database import Database, DatabaseError, default_database_path
+from overlay_translator.core.glossary import GlossaryError, GlossaryStore
 from overlay_translator.core.history import HistoryStore
 from overlay_translator.core.models import Frame, Region
 from overlay_translator.core.updates import (
@@ -47,6 +48,7 @@ from overlay_translator.translators import TranslationCache, create_translator
 from overlay_translator.translators.cache import DiskCache
 from overlay_translator.translators.worker import TranslatedResult, TranslationWorker
 from overlay_translator.ui.capture_exclusion import CaptureExclusionFilter
+from overlay_translator.ui.glossary_window import GlossaryWindow
 from overlay_translator.ui.history_window import HistoryWindow
 from overlay_translator.ui.hotkeys import GlobalHotkeyManager
 from overlay_translator.ui.main_window import MainWindow
@@ -143,6 +145,7 @@ class AppController(QObject):
         )
         self._history = HistoryStore(self._database)
         self._history_window: HistoryWindow | None = None
+        self._init_glossaries()
         self._release_fetcher: Callable[[], Release] = release_fetcher or fetch_latest_release
         self._clock = clock
         self._update_check_running = False
@@ -169,7 +172,7 @@ class AppController(QObject):
         self._connect_controls(self.tray)
         self._connect_controls(self.main_window)
         self.tray.show_window_requested.connect(self.show_main_window)
-        self.main_window.hidden_to_tray.connect(self._on_hidden_to_tray)
+        self._connect_main_window()
         self._tray_hint_shown = False
         # Ninguna ventana propia debe aparecer en la captura que lee el OCR.
         self._capture_exclusion = CaptureExclusionFilter(parent=self)
@@ -212,6 +215,16 @@ class AppController(QObject):
     def history(self) -> HistoryStore:
         """Historial de diálogos traducidos."""
         return self._history
+
+    @property
+    def glossaries(self) -> GlossaryStore:
+        """Glosarios guardados y el activo."""
+        return self._glossaries
+
+    @property
+    def glossary_window(self) -> GlossaryWindow | None:
+        """Ventana de glosarios, si ya se abrió alguna vez."""
+        return self._glossary_window
 
     @property
     def history_window(self) -> HistoryWindow | None:
@@ -294,6 +307,8 @@ class AppController(QObject):
         self.overlay.close()
         if self._history_window is not None:
             self._history_window.close()
+        if self._glossary_window is not None:
+            self._glossary_window.close()
         self._save()
         self._database.close()
 
@@ -394,7 +409,29 @@ class AppController(QObject):
         """Abre (o trae al frente) la ventana del historial."""
         if self._history_window is None:
             self._history_window = HistoryWindow(self._history)
+            self._history_window.add_to_glossary_requested.connect(self.add_glossary_term)
         self._history_window.present()
+
+    def show_glossary(self) -> None:
+        """Abre (o trae al frente) la ventana de glosarios."""
+        self._ensure_glossary_window().present()
+
+    def add_glossary_term(self, source: str, target: str) -> None:
+        """Pide un término prerrellenado (desde el historial) y lo guarda."""
+        parent = self._history_window if self._history_window is not None else None
+        self._ensure_glossary_window().add_dialog(source, target, parent=parent)
+
+    def set_active_glossary(self, name: str) -> None:
+        """Usa ``name`` al traducir (``""`` = ninguno) y retraduce lo que hay en pantalla."""
+        if not self._glossaries.activate(name):
+            logger.warning("No existe el glosario %r", name)
+            name = ""
+        glossary = self._settings.glossary.model_copy(update={"active": name})
+        self._update_settings(self._settings.model_copy(update={"glossary": glossary}))
+        self._refresh_glossary_list()
+        if self._glossary_window is not None:
+            self._glossary_window.sync_active()
+        self._retranslate()
 
     def clear_translation_cache(self) -> None:
         """Vacía la caché de traducciones, en memoria y en disco."""
@@ -433,7 +470,10 @@ class AppController(QObject):
         old = self._settings
         capture = settings.capture.model_copy(update={"region": old.capture.region})
         updates = settings.updates.model_copy(update={"last_check": old.updates.last_check})
-        new = settings.model_copy(update={"capture": capture, "updates": updates})
+        # El glosario activo se elige fuera del diálogo de ajustes.
+        new = settings.model_copy(
+            update={"capture": capture, "updates": updates, "glossary": old.glossary}
+        )
         self._update_settings(new)
         if updates.check and not old.updates.check:
             self.check_for_updates()
@@ -492,6 +532,7 @@ class AppController(QObject):
         controls.display_choice_selected.connect(self.set_display_choice)
         controls.settings_requested.connect(self.open_settings)
         controls.history_requested.connect(self.show_history)
+        controls.glossary_requested.connect(self.show_glossary)
         controls.diagnostics_toggled.connect(lambda on: self.set_diagnostics(enabled=bool(on)))
         controls.ocr_choice_selected.connect(self.set_ocr_choice)
         controls.furigana_toggled.connect(lambda on: self.set_furigana_filter(enabled=bool(on)))
@@ -501,6 +542,12 @@ class AppController(QObject):
         controls.translator_selected.connect(self.set_translator)
         controls.update_requested.connect(self.open_update_page)
         controls.quit_requested.connect(self.request_quit)
+
+    def _connect_main_window(self) -> None:
+        """Señales que solo tiene la ventana principal."""
+        self.main_window.hidden_to_tray.connect(self._on_hidden_to_tray)
+        self.main_window.glossary_selected.connect(self.set_active_glossary)
+        self._refresh_glossary_list()
 
     def _on_hidden_to_tray(self) -> None:
         if self._tray_hint_shown:
@@ -512,6 +559,44 @@ class AppController(QObject):
             "para cerrar del todo, usa Salir.",
             icon=QSystemTrayIcon.MessageIcon.Information,
         )
+
+    def _init_glossaries(self) -> None:
+        self._glossaries = GlossaryStore(self._database)
+        self._glossary_window: GlossaryWindow | None = None
+        name = self._settings.glossary.active
+        try:
+            found = self._glossaries.activate(name)
+        except GlossaryError:
+            logger.exception("No se pudo cargar el glosario %r", name)
+            found = False
+        if not found:
+            logger.warning("El glosario activo %r ya no existe; se traduce sin glosario", name)
+            glossary = self._settings.glossary.model_copy(update={"active": ""})
+            self._settings = self._settings.model_copy(update={"glossary": glossary})
+
+    def _ensure_glossary_window(self) -> GlossaryWindow:
+        if self._glossary_window is None:
+            self._glossary_window = GlossaryWindow(self._glossaries)
+            self._glossary_window.changed.connect(self._on_glossaries_changed)
+            self._glossary_window.active_changed.connect(self.set_active_glossary)
+        return self._glossary_window
+
+    def _on_glossaries_changed(self) -> None:
+        self._refresh_glossary_list()
+        self._retranslate()
+
+    def _refresh_glossary_list(self) -> None:
+        try:
+            names = self._glossaries.names()
+        except GlossaryError:
+            logger.exception("No se pudo leer la lista de glosarios")
+            names = []
+        self.main_window.set_glossaries(names, self._glossaries.active_name)
+
+    def _retranslate(self) -> None:
+        """Vuelve a pasar la última lectura por la traducción (con el glosario nuevo)."""
+        if self._ocr_results is not None and self._last_result is not None:
+            self._ocr_results.put(self._last_result.ocr)
 
     def _open_database(self) -> Database:
         path = default_database_path()
@@ -633,6 +718,7 @@ class AppController(QObject):
             self._cache,
             context_lines=translation.context_lines,
             history=self._history,
+            glossary=self._glossaries.snapshot,
         )
         self._bridge = SlotBridge(translated, "translation-bridge", self)
         self._bridge.item_ready.connect(self._on_translated)

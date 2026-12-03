@@ -6,6 +6,21 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- **Glosarios por juego**: términos (nombres, lugares, tratamientos) que se traducen siempre igual.
+  - Ventana *Glosarios* (ventana principal → Glosario → Editar…, o la bandeja): crear, renombrar y eliminar glosarios; añadir, editar, quitar y buscar términos con una nota opcional.
+  - Selector del glosario activo en la ventana principal.
+  - **Añadir al glosario…** en el historial, prerrellenado con la fila elegida.
+  - Importar y exportar CSV (UTF-8, separador `,` `;` o tabulador, compatible con Excel).
+  - Cada motor aplica los términos a su manera: el LLM los recibe en el prompt, DeepL y Google los protegen con etiquetas que no traducen y NLLB los sustituye en el texto.
+  - Editar un término retraduce lo que hay en pantalla y solo invalida en la caché las frases que lo contienen.
+- ADR-0009.
+
+### Changed
+
+- La base de datos local pasa al esquema 2 (tablas de glosarios). La actualización es automática y conserva la caché y el historial.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

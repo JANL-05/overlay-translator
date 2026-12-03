@@ -11,6 +11,7 @@ from overlay_translator.config.settings import (
     AppSettings,
     CaptureSettings,
     DisplayMode,
+    GlossarySettings,
     OcrEngineName,
     OcrModelSize,
     OcrSettings,
@@ -21,6 +22,7 @@ from overlay_translator.config.settings import (
     UpdateSettings,
 )
 from overlay_translator.core.database import Database
+from overlay_translator.core.glossary import GlossaryStore, GlossaryTerm
 from overlay_translator.core.models import Region
 from overlay_translator.core.updates import CHECK_INTERVAL_S, Release, UpdateCheckError
 from overlay_translator.translators import TranslatorUnavailableError
@@ -485,6 +487,83 @@ def test_history_window_is_reused(controller: AppController) -> None:
     first = controller.history_window
     controller.tray.history_action.trigger()
     assert controller.history_window is first
+
+
+def test_glossary_applies_and_retranslates(qtbot: QtBot, controller: AppController) -> None:
+    controller.set_region(REGION)
+    qtbot.waitUntil(
+        lambda: controller.last_translation is not None and controller.last_translation.complete,
+        timeout=3000,
+    )
+    controller.glossaries.create("Juego")
+    controller.glossaries.set_term("Juego", GlossaryTerm("テキスト", "TEXTO"))
+
+    controller.set_active_glossary("Juego")
+
+    assert controller.settings.glossary.active == "Juego"
+    assert controller.main_window.glossary_combo.currentData() == "Juego"
+    qtbot.waitUntil(
+        lambda: any(layout.text.startswith("[es] TEXTO") for layout in controller.overlay.layouts),
+        timeout=3000,
+    )
+
+    controller.set_active_glossary("Falta")
+    assert controller.settings.glossary.active == ""
+    assert controller.glossaries.active_name == ""
+
+
+def test_glossary_window_and_history_shortcut(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    controller.tray.glossary_action.trigger()
+    window = controller.glossary_window
+    assert window is not None
+    assert window.isVisible()
+    requested: list[tuple[str, str]] = []
+
+    def fake_add(source: str, target: str, *, parent: object = None) -> bool:
+        del parent
+        requested.append((source, target))
+        return True
+
+    monkeypatch.setattr(window, "add_dialog", fake_add)
+
+    controller.show_history()
+    history = controller.history_window
+    assert history is not None
+    history.add_to_glossary_requested.emit("猫", "Gato")
+
+    assert requested == [("猫", "Gato")]
+
+
+def test_glossary_window_changes_update_main_window(controller: AppController) -> None:
+    controller.show_glossary()
+    window = controller.glossary_window
+    assert window is not None
+
+    window.save_term("Juego", GlossaryTerm("猫", "Gato"))
+
+    assert controller.settings.glossary.active == "Juego"
+    combo = controller.main_window.glossary_combo
+    assert [combo.itemData(i) for i in range(combo.count())] == ["", "Juego"]
+    assert window.active_check.isChecked()
+
+
+def test_saved_glossary_is_restored(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
+) -> None:
+    del qtbot
+    database = Database(None)
+    GlossaryStore(database).create("Juego")
+    settings = store.load()
+    store.save(settings.model_copy(update={"glossary": GlossarySettings(active="Juego")}))
+    ctrl = make_controller(store, recorder, database=database)
+    assert ctrl.glossaries.active_name == "Juego"
+    ctrl.shutdown()
+
+    missing = make_controller(store, recorder, database=Database(None))
+    assert missing.settings.glossary.active == ""
+    missing.shutdown()
 
 
 def test_unusable_database_falls_back_to_memory(

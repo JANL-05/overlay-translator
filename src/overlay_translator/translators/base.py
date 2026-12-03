@@ -11,9 +11,13 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Self
 
+from overlay_translator.core.glossary import Glossary
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from types import TracebackType
+
+    from overlay_translator.core.glossary import GlossaryTerm
 
 
 class TranslationError(RuntimeError):
@@ -42,14 +46,28 @@ class Translator(ABC):
         """``True`` tras :meth:`aclose`."""
         return self._closed
 
-    async def translate(self, texts: Sequence[str], *, context: Sequence[str] = ()) -> list[str]:
-        """Traduce ``texts`` en orden. ``context`` son textos previos que no se traducen."""
+    async def translate(
+        self,
+        texts: Sequence[str],
+        *,
+        context: Sequence[str] = (),
+        terms: Sequence[GlossaryTerm] = (),
+    ) -> list[str]:
+        """Traduce ``texts`` en orden.
+
+        ``context`` son textos previos que no se traducen. ``terms`` son los
+        términos del glosario que aparecen en ``texts`` y deben traducirse
+        siempre igual.
+        """
         if self._closed:
             msg = f"el motor {self.name} está cerrado"
             raise TranslationError(msg)
         if not texts:
             return []
-        result = await self._translate(list(texts), list(context))
+        if terms:
+            result = await self._translate_with_terms(list(texts), list(context), tuple(terms))
+        else:
+            result = await self._translate(list(texts), list(context))
         if len(result) != len(texts):
             msg = f"{self.name} devolvió {len(result)} traducciones para {len(texts)} textos"
             raise TranslationError(msg)
@@ -83,5 +101,22 @@ class Translator(ABC):
     async def _translate(self, texts: list[str], context: list[str]) -> list[str]:
         """Implementación del motor: tantas traducciones como textos, en orden."""
 
+    async def _translate_with_terms(
+        self, texts: list[str], context: list[str], terms: tuple[GlossaryTerm, ...]
+    ) -> list[str]:
+        """Traduce respetando el glosario.
+
+        Por defecto se sustituye cada término por su traducción antes de
+        traducir: funciona con cualquier motor, aunque el resultado puede quedar
+        forzado. Los motores que saben proteger texto (DeepL, Google) o seguir
+        instrucciones (LLM) lo sobrescriben.
+        """
+        glossary = Glossary(terms=terms)
+        return await self._translate([glossary.replace(text, _target) for text in texts], context)
+
     async def _aclose(self) -> None:  # noqa: B027 - opcional en las subclases
         """Cierre específico del motor."""
+
+
+def _target(term: GlossaryTerm) -> str:
+    return term.target
