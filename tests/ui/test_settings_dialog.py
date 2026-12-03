@@ -18,6 +18,7 @@ from overlay_translator.config.settings import (
     OcrEngineName,
     TranslationSettings,
     TranslatorName,
+    UpdateSettings,
 )
 from overlay_translator.translators.llm import OLLAMA_URL
 from overlay_translator.ui.settings import SettingsDialog, validate_bindings
@@ -264,6 +265,19 @@ def test_performance_page_round_trip(qtbot: QtBot) -> None:
     assert result.settings.capture.backend == "dxgi"
     assert result.settings.capture.target_fps == pytest.approx(30)
     assert result.settings.translation.cache_size == 1000
+
+
+def test_update_checkbox_keeps_last_check(qtbot: QtBot) -> None:
+    settings = BASE.model_copy(update={"updates": UpdateSettings(last_check=123.0)})
+    dialog = make(qtbot, settings)
+    page = dialog.performance
+    assert page.updates_check.isChecked()
+    page.updates_check.setChecked(False)
+    dialog.accept()
+
+    result = dialog.result_value()
+    assert result is not None
+    assert result.settings.updates == UpdateSettings(check=False, last_check=123.0)
 
 
 def test_disk_cache_label_and_clear_signal(qtbot: QtBot) -> None:

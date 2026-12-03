@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** pre-alfa (`v0.6.0`). Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos y la ventana de ajustes. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** `v1.0.0`, primera versión estable. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -56,11 +56,26 @@ Cada etapa corre en su propio hilo y las colas guardan **solo el elemento más r
 - Windows 10 (2004 o posterior) u 11, 64 bits.
 - Juegos en modo **ventana sin bordes** (*Borderless Windowed*); la pantalla completa exclusiva no admite overlays externos.
 
-## Uso
+## Instalación
+
+Descarga la última versión desde [Releases](https://github.com/JANL-05/overlay-translator/releases/latest). Hay dos formatos:
+
+| Archivo | Para qué |
+|---|---|
+| `OverlayTranslator-X.Y.Z-win64-setup.exe` | Instalador por usuario: no pide permisos de administrador, crea accesos directos y se desinstala desde *Configuración → Aplicaciones*. Opcionalmente arranca con Windows. |
+| `OverlayTranslator-X.Y.Z-win64-portable.zip` | Versión portable: descomprímela donde quieras (p. ej. un USB). Configuración, historial y modelos se guardan en la carpeta `data\` junto al ejecutable. |
+
+El programa no está firmado digitalmente, así que la primera vez Windows SmartScreen puede mostrar «Windows protegió su PC». Pulsa **Más información → Ejecutar de todas formas**. Si quieres comprobar la descarga, compara su hash con `SHA256SUMS.txt` de la misma release:
 
 ```powershell
-uv run overlay-translator
+Get-FileHash .\OverlayTranslator-X.Y.Z-win64-setup.exe -Algorithm SHA256
 ```
+
+Para actualizar no hace falta desinstalar: el instalador cierra la aplicación si está abierta y conserva tus ajustes.
+
+## Uso
+
+Abre **Overlay Translator** desde el menú Inicio (o, desde el código fuente, `uv run overlay-translator`).
 
 La aplicación vive en la **bandeja del sistema** (icono 訳). Desde ella o con los atajos globales:
 
@@ -71,7 +86,7 @@ La aplicación vive en la **bandeja del sistema** (icono 訳). Desde ella o con 
 | Abrir el historial de diálogos | `Ctrl+Alt+H` |
 | Salir | `Ctrl+Alt+Q` |
 
-El modo de visualización (subtítulo debajo, subtítulo encima o sobre el texto original) se cambia al momento en **Modo de visualización**. Todo lo demás está en **Ajustes…**. La configuración se guarda en `%APPDATA%\overlay-translator\settings.json`.
+El modo de visualización (subtítulo debajo, subtítulo encima o sobre el texto original) se cambia al momento en **Modo de visualización**. Todo lo demás está en **Ajustes…**. La configuración se guarda en `%LOCALAPPDATA%\overlay-translator\settings.json`.
 
 ### Ajustes
 
@@ -83,9 +98,17 @@ El modo de visualización (subtítulo debajo, subtítulo encima o sobre el texto
 | Traducción | Motor, idioma de destino, contexto, claves de API y servidor LLM. |
 | OCR | Motor, CPU o GPU, confianza mínima, furigana y preprocesamiento de la imagen. |
 | Atajos | Los atajos globales. Mientras la ventana está abierta, los atajos se desactivan para poder escribirlos. |
-| Rendimiento | Método de captura, capturas por segundo, hilos de CPU, caché y botón para borrarla. |
+| Rendimiento | Método de captura, capturas por segundo, hilos de CPU, caché y botón para borrarla, y el aviso de nuevas versiones. |
 
 Si el juego va justo de CPU, baja los hilos de OCR y de NLLB en **Rendimiento**: la traducción tarda un poco más, pero el juego no pierde fotogramas.
+
+### Nuevas versiones
+
+Al arrancar, como mucho una vez al día, la aplicación consulta las releases públicas de GitHub. Si hay una versión nueva, lo avisa con una notificación y una entrada **Descargar la versión X…** en la bandeja, que abren la página de la release. Nunca descarga ni instala nada por su cuenta. Se desactiva en **Ajustes… → Rendimiento → Buscar nuevas versiones al iniciar**.
+
+### Registros
+
+Si algo falla, el registro está en `%LOCALAPPDATA%\overlay-translator\Logs\overlay-translator.log` (en la versión portable, en `data\logs\`). Adjúntalo al abrir una incidencia; nunca contiene claves de API.
 
 ### Historial
 
@@ -170,6 +193,20 @@ uv run pytest --cov
 
 Lee [`CONTRIBUTING.md`](CONTRIBUTING.md) para la estrategia de ramas y el formato de commits.
 
+### Compilar el ejecutable
+
+Requiere Windows y [Inno Setup 6](https://jrsoftware.org/isinfo.php) para el instalador:
+
+```powershell
+winget install JRSoftware.InnoSetup
+uv sync --group build
+uv run --group build python scripts/build.py                    # ejecutable, ZIP e instalador en dist\
+uv run --group build python scripts/build.py --skip-installer   # solo ejecutable y ZIP
+uv run --group build python scripts/build.py --test-installer   # además instala, prueba y desinstala
+```
+
+El script ejecuta una prueba de humo dentro del binario (`OverlayTranslator.exe --smoke-test informe.json`) que comprueba OCR, Qt, TLS y keyring. Al publicar una release en GitHub, el workflow [`release.yml`](.github/workflows/release.yml) hace lo mismo y adjunta los archivos. Detalles en [ADR-0007](docs/adr/0007-empaquetado.md).
+
 ## Estructura del repositorio
 
 ```
@@ -179,7 +216,9 @@ src/overlay_translator/
 ├── translators/   # motores de traducción y caché
 ├── ui/            # overlay, selector de región, ajustes, bandeja
 ├── utils/         # logging, tiempos, Win32
-└── config/        # configuración tipada
+└── config/        # configuración tipada y rutas (normal o portable)
+packaging/         # spec de PyInstaller e instalador de Inno Setup
+scripts/           # compilación y notas de versión
 tests/             # pruebas unitarias, de integración y benchmarks
 docs/              # arquitectura y decisiones (ADR)
 ```
@@ -194,7 +233,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.4.0` | Módulo 3: OCR y preprocesamiento | ✅ |
 | `0.5.0` | Módulo 4: traducción asíncrona con caché | ✅ |
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
-| `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ⏳ |
+| `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 
 ## Licencia
 

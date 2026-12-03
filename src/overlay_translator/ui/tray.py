@@ -21,9 +21,13 @@ from overlay_translator.config.settings import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from overlay_translator.config.settings import AppSettings
 
 _ICON_SIZE: Final = 64
+ICON_SIZES: Final = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+"""Tamaños del icono: los de la bandeja con escala del 100 al 250 % y los del Explorador."""
 
 # Opciones del submenú "Modo de visualización": (clave, texto, modo, posición).
 DISPLAY_CHOICES: Final[tuple[tuple[str, str, DisplayMode, SubtitlePosition], ...]] = (
@@ -75,25 +79,42 @@ def display_choice_key(mode: DisplayMode, position: SubtitlePosition) -> str:
     return "subtitle_above" if position is SubtitlePosition.ABOVE else "subtitle_below"
 
 
-def build_app_icon() -> QIcon:
-    """Dibuja el icono en tiempo de ejecución: no hay que versionar binarios."""
-    pixmap = QPixmap(_ICON_SIZE, _ICON_SIZE)
+def render_app_icon(size: int) -> QPixmap:
+    """Dibuja el icono (訳 sobre un cuadrado azul) a ``size`` píxeles.
+
+    Se dibuja a cada tamaño en vez de escalar uno solo: a 16 px un escalado deja el
+    kanji ilegible y a 256 px (instalador, Explorador) queda borroso.
+    """
+    pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
+    scale = size / _ICON_SIZE
     painter = QPainter(pixmap)
     try:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(0, 120, 215))
-        painter.drawRoundedRect(QRectF(2, 2, _ICON_SIZE - 4, _ICON_SIZE - 4), 14, 14)
+        margin = 2 * scale
+        painter.drawRoundedRect(
+            QRectF(margin, margin, size - 2 * margin, size - 2 * margin), 14 * scale, 14 * scale
+        )
         font = QFont()
-        font.setPixelSize(40)
+        font.setPixelSize(max(round(40 * scale), 1))
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(QColor(255, 255, 255))
         painter.drawText(pixmap.rect(), int(Qt.AlignmentFlag.AlignCenter), "訳")
     finally:
         painter.end()
-    return QIcon(pixmap)
+    return pixmap
+
+
+def build_app_icon() -> QIcon:
+    """Icono de la bandeja y las ventanas, dibujado en tiempo de ejecución (sin binarios)."""
+    icon = QIcon()
+    for size in ICON_SIZES:
+        icon.addPixmap(render_app_icon(size))
+    return icon
 
 
 class TrayMenu(QObject):
@@ -109,6 +130,7 @@ class TrayMenu(QObject):
     furigana_toggled = Signal(bool)
     match_colors_toggled = Signal(bool)
     translator_selected = Signal(str)
+    update_requested = Signal()
     quit_requested = Signal()
 
     def __init__(self, settings: AppSettings, parent: QObject | None = None) -> None:
@@ -135,8 +157,12 @@ class TrayMenu(QObject):
         self.diagnostics_action = QAction("Mostrar diagnóstico de captura", self.menu)
         self.diagnostics_action.setCheckable(True)
         self.diagnostics_action.toggled.connect(self.diagnostics_toggled)
+        self.update_action = QAction(self.menu)
+        self.update_action.setVisible(False)
+        self.update_action.triggered.connect(self.update_requested)
         self.quit_action = QAction(self.menu)
         self.quit_action.triggered.connect(self.quit_requested)
+        self._on_message_clicked: Callable[[], None] | None = None
 
         self.menu.insertAction(display_menu.menuAction(), self.select_action)
         self.menu.insertAction(display_menu.menuAction(), self.toggle_action)
@@ -145,10 +171,12 @@ class TrayMenu(QObject):
         self.menu.addAction(self.settings_action)
         self.menu.addAction(self.diagnostics_action)
         self.menu.addSeparator()
+        self.menu.addAction(self.update_action)
         self.menu.addAction(self.quit_action)
 
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self._on_activated)
+        self.tray.messageClicked.connect(self._message_clicked)
         self.apply_settings(settings)
 
     def _build_display_menu(self) -> QMenu:
@@ -244,10 +272,28 @@ class TrayMenu(QObject):
         """Retira el icono de la bandeja."""
         self.tray.hide()
 
-    def notify(self, title: str, message: str) -> None:
-        """Notificación breve del sistema (p. ej. un atajo que no se pudo registrar)."""
+    def notify(
+        self,
+        title: str,
+        message: str,
+        *,
+        on_click: Callable[[], None] | None = None,
+        icon: QSystemTrayIcon.MessageIcon = QSystemTrayIcon.MessageIcon.Warning,
+    ) -> None:
+        """Notificación breve del sistema; ``on_click`` se ejecuta si el usuario la pulsa."""
         if self.tray.isVisible():
-            self.tray.showMessage(title, message, QSystemTrayIcon.MessageIcon.Warning, 6000)
+            self._on_message_clicked = on_click
+            self.tray.showMessage(title, message, icon, 6000)
+
+    def show_update(self, version: str) -> None:
+        """Muestra en el menú la entrada para descargar ``version``."""
+        self.update_action.setText(f"Descargar la versión {version}…")
+        self.update_action.setVisible(True)
+
+    def _message_clicked(self) -> None:
+        callback, self._on_message_clicked = self._on_message_clicked, None
+        if callback is not None:
+            callback()
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

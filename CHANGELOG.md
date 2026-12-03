@@ -6,6 +6,26 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-03
+
+### Added
+
+- **Ejecutable para Windows** compilado con PyInstaller en modo carpeta, en dos formatos:
+  - **Instalador** por usuario, sin permisos de administrador. Ofrece acceso directo en el escritorio y arranque con Windows; al desinstalar pregunta si borrar los datos.
+  - **ZIP portable**, que guarda todo en `data\` junto al ejecutable.
+- `SHA256SUMS.txt` en cada release para comprobar las descargas.
+- **Aviso de nuevas versiones**: al arrancar, como mucho una vez al día, consulta las releases de GitHub y avisa en la bandeja. Nunca descarga nada. Se desactiva en **Ajustes… → Rendimiento**.
+- Registro rotativo en `%LOCALAPPDATA%\overlay-translator\Logs\`; las excepciones no capturadas, también las de los hilos, quedan registradas.
+- `--smoke-test INFORME`: prueba de humo del ejecutable (ajustes, base de datos, Qt, OCR, CTranslate2, TLS, keyring).
+- Una segunda ejecución avisa de que la aplicación ya está abierta en lugar de duplicar atajos.
+- Icono de la aplicación en todos los tamaños de Windows (16–256 px).
+- `scripts/build.py` y workflow `release.yml`: compilan, prueban (también instalando en silencio) y adjuntan los archivos a la release.
+- ADR-0007.
+
+### Fixed
+
+- La documentación decía que `settings.json` estaba en `%APPDATA%`; siempre ha estado en `%LOCALAPPDATA%\overlay-translator\`.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
@@ -118,7 +138,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/JANL-05/overlay-translator/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/JANL-05/overlay-translator/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/JANL-05/overlay-translator/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/JANL-05/overlay-translator/compare/v0.3.0...v0.4.0
