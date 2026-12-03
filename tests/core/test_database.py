@@ -106,3 +106,26 @@ def test_default_path_is_in_user_data_dir() -> None:
     path = default_database_path()
     assert path.name == "data.sqlite3"
     assert path.parent.name == "overlay-translator"
+
+
+def test_upgrades_version_1_database_without_losing_data(tmp_path: Path) -> None:
+    path = tmp_path / "data.sqlite3"
+    raw = sqlite3.connect(path)
+    raw.executescript(
+        "CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at REAL NOT NULL, "
+        "engine TEXT NOT NULL, source TEXT NOT NULL, translation TEXT NOT NULL);"
+        "INSERT INTO history (created_at, engine, source, translation) "
+        "VALUES (1.0, 'DeepL', 'はい', 'Sí');"
+        "PRAGMA user_version = 1;"
+    )
+    raw.close()
+
+    db = Database(path)
+    try:
+        connection = db.connection()
+        tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
+        assert {"glossaries", "glossary_terms"} <= tables
+        assert connection.execute("SELECT source FROM history").fetchall() == [("はい",)]
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    finally:
+        db.close()

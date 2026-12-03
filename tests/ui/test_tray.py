@@ -91,3 +91,9 @@ def test_click_on_icon_opens_main_window(qtbot: QtBot) -> None:
         tray.tray.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
     with qtbot.waitSignal(tray.show_window_requested):
         tray.open_action.trigger()
+
+
+def test_glossary_action_requests_window(qtbot: QtBot) -> None:
+    tray = TrayMenu(AppSettings())
+    with qtbot.waitSignal(tray.glossary_requested):
+        tray.glossary_action.trigger()

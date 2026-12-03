@@ -225,6 +225,13 @@ class UpdateSettings(_Section):
     """Marca de tiempo Unix de la última consulta correcta a GitHub."""
 
 
+class GlossarySettings(_Section):
+    """Glosario que se aplica al traducir (los términos viven en la base local)."""
+
+    active: Annotated[str, Field(max_length=80)] = ""
+    """Nombre del glosario activo; vacío si no se usa ninguno."""
+
+
 class AppSettings(_Section):
     """Configuración completa."""
 
@@ -234,6 +241,7 @@ class AppSettings(_Section):
     ocr: OcrSettings = OcrSettings()
     translation: TranslationSettings = TranslationSettings()
     updates: UpdateSettings = UpdateSettings()
+    glossary: GlossarySettings = GlossarySettings()
 
 
 def default_models_dir() -> Path:

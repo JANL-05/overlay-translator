@@ -111,3 +111,15 @@ def test_always_on_top_toggle(window: HistoryWindow) -> None:
     window.on_top_check.setChecked(True)
     assert window.isVisible()
     assert window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+
+
+def test_add_to_glossary_uses_selected_row(qtbot: QtBot, window: HistoryWindow) -> None:
+    window.table.selectRow(1)
+    with qtbot.waitSignal(window.add_to_glossary_requested) as selected:
+        window.glossary_button.click()
+    assert selected.args == ["犬です", "Es un perro"]
+
+    window.table.clearSelection()
+    with qtbot.waitSignal(window.add_to_glossary_requested) as empty:
+        window.request_glossary_term()
+    assert empty.args == ["", ""]

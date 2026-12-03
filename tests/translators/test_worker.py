@@ -10,6 +10,7 @@ import pytest
 
 from overlay_translator.core.capture import LatestSlot
 from overlay_translator.core.database import Database
+from overlay_translator.core.glossary import Glossary, GlossaryTerm
 from overlay_translator.core.history import HistoryStore
 from overlay_translator.translators.base import TranslationError, TranslatorUnavailableError
 from overlay_translator.translators.cache import TranslationCache
@@ -36,6 +37,7 @@ class Pipeline:
         cache: TranslationCache | None = None,
         factory: Callable[[DownloadProgress], Translator | None] | None = None,
         history: HistoryStore | None = None,
+        glossary: Callable[[], Glossary] | None = None,
     ) -> None:
         self.source: LatestSlot[OcrResult] = LatestSlot()
         self.output: LatestSlot[TranslatedResult] = LatestSlot()
@@ -47,6 +49,7 @@ class Pipeline:
             self.cache,
             context_lines=2,
             history=history,
+            glossary=glossary,
         )
 
     def next(self) -> TranslatedResult:
@@ -344,3 +347,22 @@ def test_untranslated_results_are_not_recorded(make_pipeline: Callable[..., Pipe
         assert history.count() == 0
     finally:
         db.close()
+
+
+def test_glossary_terms_reach_engine_and_change_cache_key(
+    make_pipeline: Callable[..., Pipeline],
+) -> None:
+    translator = FakeTranslator()
+    current = [Glossary()]
+    pipeline = make_pipeline(translator, glossary=lambda: current[0])
+    pipeline.source.put(ocr_result("桜が来た", "はい", sequence=1))
+    first = pipeline.until(lambda r: r.complete)
+    assert first.translations == ("[es] 桜が来た", "[es] はい")
+
+    current[0] = Glossary("Juego", (GlossaryTerm("桜", "Sakura"),))
+    pipeline.source.put(ocr_result("桜が来た", "はい", sequence=2))
+    second = pipeline.until(lambda r: r.complete and r.ocr.frame_sequence == 2)
+
+    # Solo se retraduce la frase con el término; «はい» sigue en caché.
+    assert second.translations == ("[es] Sakuraが来た", "[es] はい")
+    assert translator.calls[-1][0] == ["Sakuraが来た"]

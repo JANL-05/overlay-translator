@@ -19,7 +19,14 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, QTimer
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QModelIndex,
+    QPersistentModelIndex,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -130,6 +137,9 @@ class HistoryModel(QAbstractTableModel):
 class HistoryWindow(QWidget):
     """Lista de diálogos traducidos con búsqueda, copiar, exportar y borrar."""
 
+    add_to_glossary_requested = Signal(str, str)
+    """Original y traducción de la fila elegida, para recortarlos como término."""
+
     def __init__(self, store: HistoryStore, parent: QWidget | None = None) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Historial de traducciones")
@@ -166,6 +176,11 @@ class HistoryWindow(QWidget):
         copy_button.clicked.connect(self.copy_selection)
         export_button = QPushButton("Exportar…", self)
         export_button.clicked.connect(self.export_dialog)
+        self.glossary_button = QPushButton("Añadir al glosario…", self)
+        self.glossary_button.setToolTip(
+            "Crea un término a partir de la fila seleccionada (recórtalo al nombre o palabra)"
+        )
+        self.glossary_button.clicked.connect(self.request_glossary_term)
         clear_button = QPushButton("Borrar historial", self)
         clear_button.clicked.connect(self.confirm_clear)
         QShortcut(QKeySequence.StandardKey.Copy, self.table, self.copy_selection)
@@ -174,6 +189,7 @@ class HistoryWindow(QWidget):
         buttons.addWidget(self.status_label, 1)
         buttons.addWidget(self.on_top_check)
         buttons.addWidget(copy_button)
+        buttons.addWidget(self.glossary_button)
         buttons.addWidget(export_button)
         buttons.addWidget(clear_button)
         layout = QVBoxLayout(self)
@@ -222,6 +238,16 @@ class HistoryWindow(QWidget):
         entries = self.model.entries
         rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
         return [entries[row] for row in rows] if rows else entries
+
+    def request_glossary_term(self) -> None:
+        """Pide añadir al glosario la primera fila seleccionada (o un término vacío)."""
+        rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
+        entries = self.model.entries
+        if rows:
+            entry = entries[rows[0]]
+            self.add_to_glossary_requested.emit(entry.source, entry.translation)
+        else:
+            self.add_to_glossary_requested.emit("", "")
 
     def copy_selection(self) -> None:
         """Copia al portapapeles las entradas seleccionadas."""
