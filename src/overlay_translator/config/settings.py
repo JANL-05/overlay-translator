@@ -1,7 +1,7 @@
 """Configuración tipada y persistente de la aplicación.
 
 Se guarda en JSON en la carpeta de configuración del usuario
-(``%APPDATA%\\overlay-translator\\settings.json`` en Windows). Se usa pydantic para
+(``%LOCALAPPDATA%\\overlay-translator\\settings.json`` en Windows). Se usa pydantic para
 validar cada campo al cargar: un archivo editado a mano con un valor inválido no
 debe tumbar la aplicación.
 """
@@ -11,20 +11,21 @@ from __future__ import annotations
 import json
 import logging
 from enum import StrEnum
-from pathlib import Path
-from typing import Annotated, Final
+from typing import TYPE_CHECKING, Annotated, Final
 
-import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from overlay_translator.config.hotkeys import HotkeyParseError, parse_hotkey
 from overlay_translator.config.languages import LANGUAGES
+from overlay_translator.config.paths import app_paths
 from overlay_translator.core.capture.factory import CaptureBackendName
 from overlay_translator.core.models import Region
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 logger = logging.getLogger(__name__)
 
-APP_NAME: Final = "overlay-translator"
 _HEX_COLOR_LENGTH: Final = 7
 
 
@@ -216,6 +217,14 @@ class TranslationSettings(_Section):
         return value
 
 
+class UpdateSettings(_Section):
+    """Aviso de nuevas versiones (solo avisa; nunca descarga)."""
+
+    check: bool = True
+    last_check: Annotated[float, Field(ge=0)] = 0.0
+    """Marca de tiempo Unix de la última consulta correcta a GitHub."""
+
+
 class AppSettings(_Section):
     """Configuración completa."""
 
@@ -224,6 +233,7 @@ class AppSettings(_Section):
     capture: CaptureSettings = CaptureSettings()
     ocr: OcrSettings = OcrSettings()
     translation: TranslationSettings = TranslationSettings()
+    updates: UpdateSettings = UpdateSettings()
 
 
 def default_models_dir() -> Path:
@@ -232,12 +242,12 @@ def default_models_dir() -> Path:
     Los modelos nunca se versionan ni se empaquetan con la aplicación: así no se
     redistribuyen pesos con licencias restrictivas y el instalador sigue ligero.
     """
-    return Path(platformdirs.user_data_dir(APP_NAME, appauthor=False)) / "models"
+    return app_paths().models_dir
 
 
 def default_settings_path() -> Path:
     """Ruta estándar del archivo de configuración para el usuario actual."""
-    return Path(platformdirs.user_config_dir(APP_NAME, appauthor=False)) / "settings.json"
+    return app_paths().settings_file
 
 
 class SettingsStore:

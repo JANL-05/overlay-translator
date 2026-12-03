@@ -1,0 +1,98 @@
+name: Release
+
+# Compila el ejecutable de Windows, lo prueba y, al publicar una release,
+# adjunta el instalador, el ZIP portable y SHA256SUMS.txt.
+#
+# - release publicada  -> compila, prueba y sube los archivos a la release.
+# - PR hacia main      -> compila y prueba (detecta roturas del empaquetado antes de publicar).
+# - manual             -> compila y prueba; los archivos quedan como artefactos del workflow.
+on:
+  release:
+    types: [published]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compilar y probar (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --locked --group build
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          if (-not ($candidates | Where-Object { Test-Path $_ })) {
+            choco install innosetup --no-progress -y
+          }
+
+      - name: Compilar
+        shell: pwsh
+        env:
+          # La etiqueta llega por variable de entorno, nunca interpolada en el script:
+          # así un nombre de etiqueta no puede inyectar órdenes.
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $buildArgs = @("--test-installer")
+          if ($env:RELEASE_TAG) { $buildArgs += @("--tag", $env:RELEASE_TAG) }
+          uv run --group build python scripts/build.py @buildArgs
+
+      - name: Guardar artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: overlay-translator-windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Adjuntar a la release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Solo este trabajo, que no ejecuta código del proyecto, puede escribir en el repositorio.
+    permissions:
+      contents: write
+    steps:
+      - name: Descargar artefactos
+        uses: actions/download-artifact@v4
+        with:
+          name: overlay-translator-windows
+          path: dist
+
+      - name: Verificar sumas
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS.txt
+
+      - name: Subir a la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/* --clobber

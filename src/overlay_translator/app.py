@@ -9,11 +9,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from overlay_translator import __version__
 from overlay_translator.config.settings import SettingsStore
 from overlay_translator.ui.controller import AppController
+from overlay_translator.utils.instance import SingleInstance
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,6 +53,21 @@ def run_app(options: GuiOptions) -> int:
     # Sin ventana principal: cerrar un diálogo no debe terminar la aplicación.
     app.setQuitOnLastWindowClosed(False)
 
+    instance = SingleInstance()
+    if not instance.acquire():
+        logger.info("Ya hay otra instancia en ejecución")
+        QMessageBox.information(
+            None,
+            "Overlay Translator",
+            "Overlay Translator ya se está ejecutando.\n\n"
+            "Búscalo en la bandeja del sistema (icono 訳), junto al reloj.",
+        )
+        return 0
+    with instance:
+        return _run_controller(app, options)
+
+
+def _run_controller(app: QApplication, options: GuiOptions) -> int:
     store = SettingsStore(options.settings_path)
     logger.info("Configuración en %s", store.path)
     controller = AppController(store, backend_override=options.capture_backend)

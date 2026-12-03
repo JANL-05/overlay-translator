@@ -18,9 +18,11 @@ from overlay_translator.config.settings import (
     SubtitlePosition,
     TranslationSettings,
     TranslatorName,
+    UpdateSettings,
 )
 from overlay_translator.core.database import Database
 from overlay_translator.core.models import Region
+from overlay_translator.core.updates import CHECK_INTERVAL_S, Release, UpdateCheckError
 from overlay_translator.translators import TranslatorUnavailableError
 from overlay_translator.ui.controller import AppController, choose_backend
 from overlay_translator.ui.settings import SettingsDialog
@@ -101,6 +103,11 @@ def translator_recorder() -> TranslatorRecorder:
     return TranslatorRecorder()
 
 
+def _no_release() -> Release:
+    msg = "sin red en los tests"
+    raise UpdateCheckError(msg)
+
+
 def make_controller(
     store: SettingsStore,
     recorder: BackendRecorder,
@@ -112,6 +119,9 @@ def make_controller(
     kwargs.setdefault("ocr_factory", ocr or OcrRecorder())
     kwargs.setdefault("translator_factory", translator or TranslatorRecorder())
     kwargs.setdefault("database", Database(None))
+    kwargs.setdefault("release_fetcher", _no_release)
+    # Con el reloj en 0 nunca «toca» comprobar: ningún test lanza hilos de red sin pedirlo.
+    kwargs.setdefault("clock", lambda: 0.0)
     return AppController(store, backend_factory=recorder, **kwargs)  # type: ignore[arg-type]
 
 
@@ -624,3 +634,79 @@ def test_new_key_alone_restarts_translation(
         assert secrets.values[SecretName.DEEPL] == "k:fx"
     finally:
         ctrl.shutdown()
+
+
+# ------------------------------------------------------------- Actualizaciones
+NOW = 10 * CHECK_INTERVAL_S
+
+
+def test_update_check_announces_newer_release(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr(
+        "overlay_translator.ui.controller.QDesktopServices.openUrl",
+        lambda url: opened.append(url.toString()),
+    )
+    release = Release(
+        (99, 0, 0), "https://github.com/JANL-05/overlay-translator/releases/tag/v99.0.0"
+    )
+    ctrl = make_controller(store, recorder, release_fetcher=lambda: release, clock=lambda: NOW)
+    ctrl.start()
+    try:
+        qtbot.waitUntil(lambda: ctrl.available_update is not None, timeout=3000)
+        assert ctrl.tray.update_action.isVisible()
+        assert store.load().updates.last_check == NOW
+        ctrl.tray.update_action.trigger()
+        assert opened == [release.url]
+    finally:
+        ctrl.shutdown()
+
+
+def test_update_check_respects_interval_and_toggle(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
+) -> None:
+    del qtbot
+    calls: list[int] = []
+
+    def fetch() -> Release:
+        calls.append(1)
+        return Release((0, 0, 1), "u")
+
+    store.save(AppSettings(updates=UpdateSettings(last_check=NOW - 60)))
+    recent = make_controller(store, recorder, release_fetcher=fetch, clock=lambda: NOW)
+    assert not recent.check_for_updates()
+    store.save(AppSettings(updates=UpdateSettings(check=False)))
+    disabled = make_controller(store, recorder, release_fetcher=fetch, clock=lambda: NOW)
+    assert not disabled.check_for_updates()
+    assert calls == []
+
+
+def test_update_check_ignores_older_release_and_errors(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
+) -> None:
+    ctrl = make_controller(
+        store, recorder, release_fetcher=lambda: Release((0, 0, 1), "u"), clock=lambda: NOW
+    )
+    with qtbot.waitSignal(ctrl.update_checked, timeout=3000):
+        assert ctrl.check_for_updates()
+    assert ctrl.available_update is None
+    assert not ctrl.tray.update_action.isVisible()
+    assert store.load().updates.last_check == NOW
+
+    failing = make_controller(store, recorder, clock=lambda: 2 * NOW)
+    with qtbot.waitSignal(failing.update_checked, timeout=3000):
+        assert failing.check_for_updates()
+    assert store.load().updates.last_check == NOW, "un error no cuenta como comprobación"
+
+
+def test_enabling_updates_in_settings_triggers_check(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
+) -> None:
+    store.save(AppSettings(updates=UpdateSettings(check=False, last_check=0.0)))
+    ctrl = make_controller(
+        store, recorder, release_fetcher=lambda: Release((0, 0, 1), "u"), clock=lambda: NOW
+    )
+    with qtbot.waitSignal(ctrl.update_checked, timeout=3000):
+        ctrl.apply_settings(ctrl.settings.model_copy(update={"updates": UpdateSettings()}))
+    assert ctrl.settings.updates.check

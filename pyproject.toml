@@ -58,6 +58,9 @@ Issues = "https://github.com/JANL-05/overlay-translator/issues"
 Changelog = "https://github.com/JANL-05/overlay-translator/blob/main/CHANGELOG.md"
 
 [dependency-groups]
+build = [
+    "pyinstaller>=6.11",
+]
 dev = [
     "mypy>=1.15",
     "pre-commit>=4.0",

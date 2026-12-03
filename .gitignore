@@ -61,3 +61,6 @@ benchmarks/results/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Notas de versión generadas por scripts/release_notes.py
+release-notes.md

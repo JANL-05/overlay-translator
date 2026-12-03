@@ -20,12 +20,12 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from pathlib import Path
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
-import platformdirs
+from overlay_translator.config.paths import app_paths
 
-from overlay_translator.config.settings import APP_NAME
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ class DatabaseError(RuntimeError):
 
 def default_database_path() -> Path:
     """Archivo de la base en la carpeta de datos del usuario."""
-    return Path(platformdirs.user_data_dir(APP_NAME, appauthor=False)) / "data.sqlite3"
+    return app_paths().database_file
 
 
 class Database:

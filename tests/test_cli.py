@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import sys
+import threading
 import tomllib
 from pathlib import Path
 
@@ -11,6 +13,7 @@ import pytest
 import overlay_translator
 from overlay_translator.__main__ import main
 from overlay_translator.app import GuiOptions
+from overlay_translator.config.paths import app_paths
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -95,3 +98,43 @@ def test_noisy_third_party_loggers_are_capped() -> None:
     assert logging.getLogger("comtypes._post_coinit.unknwn").isEnabledFor(logging.DEBUG) is False
     assert logging.getLogger("dxcam").getEffectiveLevel() == logging.WARNING
     assert logging.getLogger("overlay_translator").isEnabledFor(logging.DEBUG)
+
+
+def test_smoke_test_flag_skips_gui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[Path] = []
+
+    def fake_smoke(path: Path) -> int:
+        calls.append(path)
+        return 1
+
+    monkeypatch.setattr("overlay_translator.diagnostics.run_smoke_test", fake_smoke)
+    gui = FakeGui()
+    report = tmp_path / "smoke.json"
+    assert main(["--smoke-test", str(report)], run_gui=gui) == 1
+    assert calls == [report]
+    assert gui.options == []
+
+
+def test_frozen_exe_logs_to_file_without_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exe = tmp_path / "OverlayTranslator.exe"
+    exe.write_bytes(b"")
+    (tmp_path / "portable.txt").write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
+    app_paths.cache_clear()
+    try:
+        assert main([], run_gui=FakeGui()) == 0
+        assert sys.stdout is not None
+        for handler in logging.getLogger().handlers:
+            handler.flush()
+        log_file = tmp_path / "data" / "logs" / "overlay-translator.log"
+        assert overlay_translator.__version__ in log_file.read_text(encoding="utf-8")
+    finally:
+        app_paths.cache_clear()
+        logging.getLogger().handlers.clear()
