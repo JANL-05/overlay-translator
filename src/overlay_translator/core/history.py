@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
 
     from overlay_translator.core.database import Database
@@ -42,6 +42,8 @@ class HistoryEntry:
     engine: str
     created_at: float
     id: int | None = None
+    pivot: str | None = None
+    """Traducción intermedia (inglés) si se tradujo en dos pasos."""
 
     @property
     def timestamp(self) -> datetime:
@@ -66,9 +68,14 @@ def _like_pattern(query: str) -> str:
 
 
 def format_entries(entries: Iterable[HistoryEntry]) -> str:
-    """Texto legible: hora, original y traducción, separados por una línea en blanco."""
+    """Texto legible: hora, original, intermedia (si hay) y traducción.
+
+    Las entradas se separan con una línea en blanco.
+    """
     blocks = [
-        f"[{entry.timestamp:%Y-%m-%d %H:%M}] {entry.source}\n→ {entry.translation}"
+        f"[{entry.timestamp:%Y-%m-%d %H:%M}] {entry.source}\n"
+        + (f"≈ {entry.pivot}\n" if entry.pivot else "")
+        + f"→ {entry.translation}"
         for entry in entries
     ]
     return "\n\n".join(blocks) + ("\n" if blocks else "")
@@ -84,8 +91,15 @@ class HistoryStore:
         self._lock = threading.Lock()
         self._prune()
 
-    def add(self, pairs: Sequence[tuple[str, str]], engine: str) -> list[HistoryEntry]:
+    def add(
+        self,
+        pairs: Sequence[tuple[str, str]],
+        engine: str,
+        pivots: Mapping[str, str] | None = None,
+    ) -> list[HistoryEntry]:
         """Anota ``(original, traducción)`` nuevos y devuelve los anotados.
+
+        ``pivots`` da la traducción intermedia de cada original, si la hubo.
 
         Los errores de disco se registran y no se propagan: perder una línea del
         historial no debe interrumpir la traducción.
@@ -105,12 +119,15 @@ class HistoryStore:
             connection = self._db.connection()
             with connection:
                 for source, translation in fresh:
+                    pivot = (pivots or {}).get(source)
                     cursor = connection.execute(
-                        "INSERT INTO history (created_at, engine, source, translation) "
-                        "VALUES (?, ?, ?, ?)",
-                        (now, engine, source, translation),
+                        "INSERT INTO history (created_at, engine, source, translation, pivot) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (now, engine, source, translation, pivot),
                     )
-                    entries.append(HistoryEntry(source, translation, engine, now, cursor.lastrowid))
+                    entries.append(
+                        HistoryEntry(source, translation, engine, now, cursor.lastrowid, pivot)
+                    )
         except sqlite3.Error:
             logger.exception("No se pudo guardar el historial")
             return []
@@ -118,15 +135,16 @@ class HistoryStore:
 
     def recent(self, limit: int = 500, query: str = "") -> list[HistoryEntry]:
         """Las ``limit`` entradas más recientes que contienen ``query``, de antigua a nueva."""
-        sql = "SELECT id, created_at, engine, source, translation FROM history"
+        sql = "SELECT id, created_at, engine, source, translation, pivot FROM history"
         parameters: list[object] = []
         if query.strip():
             sql += (
                 f" WHERE casefold(source) LIKE ? ESCAPE '{_LIKE_ESCAPE}'"
                 f" OR casefold(translation) LIKE ? ESCAPE '{_LIKE_ESCAPE}'"
+                f" OR casefold(pivot) LIKE ? ESCAPE '{_LIKE_ESCAPE}'"
             )
             pattern = _like_pattern(query.strip().casefold())
-            parameters += [pattern, pattern]
+            parameters += [pattern, pattern, pattern]
         sql += " ORDER BY id DESC LIMIT ?"
         parameters.append(limit)
         try:
@@ -141,8 +159,9 @@ class HistoryStore:
                 engine=str(engine),
                 created_at=float(created_at),
                 id=int(row_id),
+                pivot=None if pivot is None else str(pivot),
             )
-            for row_id, created_at, engine, source, translation in reversed(rows)
+            for row_id, created_at, engine, source, translation, pivot in reversed(rows)
         ]
 
     def count(self) -> int:

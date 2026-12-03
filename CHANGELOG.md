@@ -6,6 +6,36 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-03
+
+### Added
+
+- **Glosarios por juego**: términos (nombres, lugares, tratamientos) que se traducen siempre igual.
+  - Ventana *Glosarios* (ventana principal → Glosario → Editar…, o la bandeja): crear, renombrar y eliminar glosarios; añadir, editar, quitar y buscar términos con una nota opcional.
+  - Selector del glosario activo en la ventana principal.
+  - **Añadir al glosario…** en el historial, prerrellenado con la fila elegida.
+  - Importar y exportar CSV (UTF-8, separador `,` `;` o tabulador, compatible con Excel).
+  - Cada motor aplica los términos a su manera: el LLM los recibe en el prompt, DeepL y Google los protegen con etiquetas que no traducen y NLLB los sustituye en el texto.
+  - Editar un término retraduce lo que hay en pantalla y solo invalida en la caché las frases que lo contienen.
+- **Sugerencias de términos** (Glosarios → Sugerencias…): candidatos sacados de las últimas 5000 frases del historial.
+  - Detecta nombres antes de さん, くん, 様, 先輩…, nombres que aparecen solos como hablante (【アリス】, アリス「…」) y palabras en katakana repetidas.
+  - Cada sugerencia muestra cuántas frases la contienen y un ejemplo con su traducción, que también aparece en el diálogo al añadirla.
+  - **Ignorar** descarta una sugerencia para ese glosario; **Restaurar ignoradas** las recupera.
+- **Importar de VNDB** (Glosarios → Importar de VNDB…): busca el juego en [VNDB](https://vndb.org) y descarga los nombres de sus personajes sin pasar por un CSV.
+  - Genera el nombre completo, el apellido y el nombre por separado, y los alias en japonés (desmarcados, para revisarlos).
+  - Vista previa con casillas antes de importar; opción de orden occidental (*Tomoya Okazaki*).
+  - Crea el glosario con el título del juego, lo activa y no sobrescribe los términos que ya tenías salvo que lo pidas.
+  - Datos de VNDB bajo licencia ODbL; solo se envía el texto de búsqueda.
+- **Traducción en dos pasos** (Configurar traducción… → *Pasar por el inglés*): un motor traduce del japonés al inglés y el principal, del inglés al idioma de destino.
+  - Por ejemplo, un LLM para el japonés y DeepL o Google para el español.
+  - El inglés se guarda en la caché (cambiar el segundo motor no repite el primero) y en el historial, que muestra la columna *Intermedia* y permite buscar en ella.
+  - El glosario se respeta en los dos pasos.
+- ADR-0009 y ADR-0010.
+
+### Changed
+
+- La base de datos local pasa al esquema 3 (glosarios y traducción intermedia en el historial). La actualización es automática y conserva la caché y el historial.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
@@ -154,7 +184,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/JANL-05/overlay-translator/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/JANL-05/overlay-translator/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JANL-05/overlay-translator/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/JANL-05/overlay-translator/compare/v0.5.0...v0.6.0

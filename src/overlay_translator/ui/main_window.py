@@ -40,10 +40,13 @@ from overlay_translator.ui.tray import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from overlay_translator.config.settings import AppSettings
     from overlay_translator.core.models import Region
 
 WINDOW_TITLE: Final = "Overlay Translator"
+NO_GLOSSARY_LABEL: Final = "Sin glosario"
 MINIMUM_WIDTH: Final = 460
 
 
@@ -77,6 +80,9 @@ class MainWindow(QWidget):
     display_choice_selected = Signal(str)
     settings_requested = Signal(str)
     history_requested = Signal()
+    glossary_requested = Signal()
+    glossary_selected = Signal(str)
+    """Glosario activo elegido (``""`` = ninguno)."""
     diagnostics_toggled = Signal(bool)
     ocr_choice_selected = Signal(str)
     furigana_toggled = Signal(bool)
@@ -179,6 +185,19 @@ class MainWindow(QWidget):
         translation_row.addWidget(self.translation_combo, 1)
         translation_row.addWidget(self.translation_settings_button)
 
+        self.glossary_combo = QComboBox(self)
+        self.glossary_combo.setToolTip("Términos que se traducen siempre igual (uno por juego)")
+        self.glossary_combo.addItem(NO_GLOSSARY_LABEL, "")
+        self.glossary_combo.activated.connect(
+            lambda index: self.glossary_selected.emit(str(self.glossary_combo.itemData(index)))
+        )
+        self.glossary_button = QPushButton("Editar…", self)
+        self.glossary_button.setToolTip("Crear glosarios, añadir términos e importar CSV")
+        self.glossary_button.clicked.connect(self.glossary_requested)
+        glossary_row = QHBoxLayout()
+        glossary_row.addWidget(self.glossary_combo, 1)
+        glossary_row.addWidget(self.glossary_button)
+
         self.match_colors_check = QCheckBox("Copiar colores del texto original", self)
         self.match_colors_check.setToolTip("Solo en el modo sobre el texto original")
         self.match_colors_check.toggled.connect(self.match_colors_toggled)
@@ -192,6 +211,7 @@ class MainWindow(QWidget):
         form.addRow("Modo de visualización", self.display_combo)
         form.addRow("Motor OCR", self.ocr_combo)
         form.addRow("Traducción", translation_row)
+        form.addRow("Glosario", glossary_row)
         form.addRow(self.match_colors_check)
         form.addRow(self.furigana_check)
         form.addRow(self.diagnostics_check)
@@ -216,6 +236,16 @@ class MainWindow(QWidget):
         _set_checked_silently(self.match_colors_check, overlay.match_text_colors)
         _set_checked_silently(self.furigana_check, settings.ocr.filter_furigana)
         _set_checked_silently(self.diagnostics_check, overlay.show_diagnostics)
+
+    def set_glossaries(self, names: Sequence[str], active: str) -> None:
+        """Rellena el selector de glosario sin emitir señales."""
+        self.glossary_combo.blockSignals(True)
+        self.glossary_combo.clear()
+        self.glossary_combo.addItem(NO_GLOSSARY_LABEL, "")
+        for name in names:
+            self.glossary_combo.addItem(name, name)
+        self.glossary_combo.blockSignals(False)
+        _select_data_silently(self.glossary_combo, active)
 
     def set_overlay_visible(self, visible: bool) -> None:
         """Sincroniza la casilla con el estado real del overlay."""

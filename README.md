@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** `v1.1.0`. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos, la ventana principal, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** `v1.2.0`. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local (también en dos pasos a través del inglés), los glosarios por juego (con importación desde VNDB), el historial de diálogos, la ventana principal, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -16,6 +16,7 @@ Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial
 - Traducción intercambiable: modelo local offline (NLLB-200 vía CTranslate2), APIs en la nube (DeepL, Google) o cualquier LLM compatible con OpenAI (OpenAI, Ollama, LM Studio), con caché en memoria.
 - Overlay transparente, click-through y excluido de la propia captura; compatible con *Borderless Windowed*.
 - Selector de región, hotkeys globales, historial de diálogos y estilo de texto configurable.
+- Glosarios por juego para que nombres y términos se traduzcan siempre igual, con sugerencias desde el historial e importación de personajes desde VNDB.
 
 ## Arquitectura
 
@@ -133,6 +134,18 @@ Si algo falla, el registro está en `%LOCALAPPDATA%\overlay-translator\Logs\over
 
 La ventana no aparece en las capturas, así que el OCR nunca la lee.
 
+### Glosarios
+
+Un glosario fija cómo se traducen los nombres y términos de un juego: que 「桜」 sea siempre *Sakura* y no «cerezo», o que 「先輩」 quede como *senpai*. Crea uno por juego y elige el activo en la ventana principal (**Glosario**).
+
+- **Editar…** (o **Glosarios…** en la bandeja) abre la lista de términos: original, traducción y una nota opcional («protagonista», «ciudad») que ayuda al LLM.
+- En el **Historial**, selecciona una frase y pulsa **Añadir al glosario…**: el término llega prerrellenado; recórtalo para dejar solo el nombre.
+- **Sugerencias…** propone términos sacados del historial: nombres antes de さん, くん, 様…, nombres que aparecen solos como hablante y palabras en katakana repetidas. Cada una muestra una frase de ejemplo con su traducción para que elijas la forma correcta. Lo que no te sirva, márcalo con **Ignorar** y no volverá a salir en ese glosario.
+- **Importar de VNDB…** busca el juego en [VNDB](https://vndb.org) por su título (romaji, inglés o japonés) y trae los nombres de sus personajes: nombre completo, apellido, nombre y alias. Marca los que quieras, elige el glosario (por defecto, uno con el título del juego) y pulsa **Importar**. Los términos que ya tenías se conservan salvo que marques **Sobrescribir**. Después puedes exportarlo a CSV como cualquier otro glosario. Necesita conexión a internet; solo se envía el texto de búsqueda. Datos de VNDB bajo licencia [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
+- **Importar CSV…** / **Exportar CSV…**: columnas `original`, `traduccion`, `nota` (la cabecera es opcional). Desde Excel, guarda como *CSV UTF-8*.
+
+Cómo lo usa cada motor: el **LLM** recibe los términos de la frase en sus instrucciones; **DeepL** y **Google** los mantienen sin traducir dentro de la frase; **NLLB** los sustituye en el texto original (funciona bien con nombres propios). Al editar el glosario, lo que hay en pantalla se vuelve a traducir.
+
 ### Motor OCR
 
 En la bandeja, **Motor OCR** permite elegir:
@@ -180,7 +193,17 @@ ollama pull qwen3:8b
 
 Después, en **Configurar traducción…**, elige el preajuste *Ollama (local)* y escribe el modelo (`qwen3:8b`). La primera petición tarda mientras Ollama carga el modelo en memoria. Ten en cuenta que un LLM local compite con el juego por la GPU.
 
-Las traducciones se guardan en una caché en memoria y en disco: un texto repetido se muestra al instante, también tras reiniciar la aplicación, y no gasta cuota. La caché y el historial están en `%LOCALAPPDATA%\overlay-translator\data.sqlite3`; para borrar la caché usa **Ajustes… → Rendimiento**.
+#### Traducción en dos pasos
+
+Muchos motores traducen japonés → inglés mucho mejor que japonés → español, y casi cualquiera hace bien inglés → español. En **Configurar traducción…**, marca **Pasar por el inglés** y elige el motor del primer paso. El motor principal traduce entonces del inglés al idioma de destino. Por ejemplo, un LLM (o DeepL) para el japonés y Google o NLLB para el español.
+
+- El inglés intermedio aparece en el **Historial** (columna *Intermedia*) y también se puede buscar.
+- El glosario se respeta en los dos pasos.
+- El inglés se guarda en la caché, así que cambiar el segundo motor no repite el primero.
+- Cada frase nueva espera a los dos motores, uno detrás de otro, y gasta cuota en ambos si son de pago. Las frases repetidas salen de la caché al instante.
+- NLLB no se puede usar en los dos pasos, porque cargaría el modelo dos veces.
+
+Las traducciones se guardan en una caché en memoria y en disco: un texto repetido se muestra al instante, también tras reiniciar la aplicación, y no gasta cuota. La caché, el historial y los glosarios están en `%LOCALAPPDATA%\overlay-translator\data.sqlite3`; para borrar la caché usa **Ajustes… → Rendimiento**.
 
 ## Desarrollo
 
@@ -223,7 +246,7 @@ El script ejecuta una prueba de humo dentro del binario (`OverlayTranslator.exe 
 
 ```
 src/overlay_translator/
-├── core/          # captura, detección de cambios, pipeline
+├── core/          # captura, detección de cambios, base local, historial y glosarios
 ├── ocr/           # motores OCR y preprocesamiento
 ├── translators/   # motores de traducción y caché
 ├── ui/            # overlay, selector de región, ajustes, bandeja
@@ -247,6 +270,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 | `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
+| `1.2.0` | Glosarios por juego (manual, historial, CSV, sugerencias y VNDB) y traducción en dos pasos | ✅ |
 
 ## Licencia
 

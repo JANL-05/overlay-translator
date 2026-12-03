@@ -79,20 +79,29 @@ sequenceDiagram
 | Hash / detección de cambios | < 1 ms |
 | Preprocesamiento | ≤ 5 ms |
 | OCR | 20–80 ms |
-| Traducción | < 1 ms (caché) · ≤ 200 ms (local) · nube variable |
+| Traducción | < 1 ms (caché) · ≤ 200 ms (local) · nube variable · ×2 con dos pasos |
 | Render del overlay | ≤ 5 ms |
 | **Total con motores locales** | **≤ 300 ms** |
 
 ## Persistencia
 
-Una base SQLite local (`%LOCALAPPDATA%\overlay-translator\data.sqlite3`) guarda dos tablas:
+Una base SQLite local (`%LOCALAPPDATA%\overlay-translator\data.sqlite3`) guarda estas tablas:
 
 | Tabla | Contenido | Límite |
 |---|---|---|
 | `translations` | Caché de traducciones por motor e idioma | 200 000 entradas, se descartan las menos usadas |
 | `history` | Frases traducidas con hora y motor | 50 000 frases, se descartan las más antiguas |
+| `glossaries`, `glossary_terms` | Glosarios por juego y sus términos | 200 caracteres por término |
 
 Escribe solo el hilo de traducción, cada hilo con su propia conexión y en modo WAL: leer el historial desde la interfaz nunca bloquea una traducción. La caché en memoria va delante de la de disco, así que un texto frecuente no toca SQLite.
+
+## Glosarios
+
+`GlossaryStore` (`core/glossary.py`) guarda los glosarios en la base y publica una instantánea inmutable del activo. El hilo de traducción la lee en cada lectura, busca los términos de cada frase con una expresión regular precompilada y pasa solo esos al motor (`Translator.translate(..., terms=...)`). La clave de caché de la frase añade la huella de sus términos. Cada motor decide cómo aplicarlos: prompt (LLM), etiquetas ignoradas (DeepL, Google) o sustitución (resto). `core/term_suggestions.py` propone términos nuevos a partir del historial con expresiones regulares (hablante, tratamiento, katakana), en milisegundos y sin modelos. `core/vndb.py` consulta la API de VNDB desde un hilo *daemon* (nunca el hilo de la interfaz) y convierte los personajes de un juego en términos candidatos. Ver [ADR-0009](adr/0009-glosarios.md).
+
+## Traducción en dos pasos
+
+`PivotTranslator` (`translators/pivot.py`) encadena dos motores (origen → inglés → destino) y se presenta como un `Translator` más, así que el hilo de traducción no distingue entre un paso y dos. El primer paso se guarda en la caché con la clave de su motor (`bind_cache`), el glosario se aplica en el primero y se conserva en el segundo, y la versión intermedia llega al historial con `Translator.intermediate`. Ver [ADR-0010](adr/0010-traduccion-en-dos-pasos.md).
 
 ## Ajustes
 

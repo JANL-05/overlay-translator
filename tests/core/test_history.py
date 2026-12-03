@@ -136,3 +136,15 @@ def test_write_errors_do_not_raise(db: Database, monkeypatch: pytest.MonkeyPatch
     assert store.add([("一", "uno")], "e") == []
     with pytest.raises(HistoryError):
         store.recent()
+
+
+def test_pivot_is_stored_searched_and_exported(db: Database) -> None:
+    store = HistoryStore(db)
+    added = store.add([("一", "uno"), ("二", "dos")], "LLM → DeepL", {"一": "one"})
+
+    assert [entry.pivot for entry in added] == ["one", None]
+    assert [entry.pivot for entry in store.recent()] == ["one", None]
+    assert [entry.source for entry in store.recent(query="ONE")] == ["一"]
+    text = format_entries(store.recent())
+    assert "一\n≈ one\n→ uno" in text
+    assert "二\n→ dos" in text

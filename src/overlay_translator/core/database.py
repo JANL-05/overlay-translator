@@ -1,4 +1,4 @@
-"""Base de datos SQLite local: caché de traducciones e historial de diálogos.
+"""Base de datos SQLite local: caché de traducciones, historial y glosarios.
 
 Por qué SQLite (de la biblioteca estándar) y no JSON u otro formato:
 
@@ -29,8 +29,17 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION: Final = 1
+SCHEMA_VERSION: Final = 3
+"""2: glosarios y sugerencias ignoradas. 3: traducción intermedia en el historial.
+
+Las tablas se crean con ``IF NOT EXISTS`` en cada arranque y las columnas nuevas
+se añaden con ``ALTER TABLE`` si faltan, así que una base antigua se actualiza
+sola sin perder la caché ni el historial.
+"""
 BUSY_TIMEOUT_S: Final = 5.0
+
+_ADDED_COLUMNS: Final[tuple[tuple[str, str, str], ...]] = (("history", "pivot", "TEXT"),)
+"""Columnas que se añadieron a tablas existentes: (tabla, columna, tipo)."""
 
 _SCHEMA: Final = """
 CREATE TABLE IF NOT EXISTS translations (
@@ -47,10 +56,40 @@ CREATE TABLE IF NOT EXISTS history (
     created_at  REAL NOT NULL,
     engine      TEXT NOT NULL,
     source      TEXT NOT NULL,
-    translation TEXT NOT NULL
+    translation TEXT NOT NULL,
+    pivot       TEXT
 );
 CREATE INDEX IF NOT EXISTS history_created_at ON history (created_at);
+
+CREATE TABLE IF NOT EXISTS glossaries (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS glossary_terms (
+    glossary_id INTEGER NOT NULL,
+    source      TEXT NOT NULL,
+    target      TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (glossary_id, source)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS glossary_ignored (
+    glossary_id INTEGER NOT NULL,
+    source      TEXT NOT NULL,
+    PRIMARY KEY (glossary_id, source)
+) WITHOUT ROWID;
 """
+
+
+def _add_missing_columns(connection: sqlite3.Connection) -> None:
+    """Añade las columnas nuevas a las tablas creadas por versiones anteriores."""
+    for table, column, kind in _ADDED_COLUMNS:
+        existing = {str(row[1]) for row in connection.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            logger.info("Actualizando la base: %s.%s", table, column)
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
 
 
 def _casefold(value: str | None) -> str | None:
@@ -119,6 +158,7 @@ class Database:
                 raise DatabaseError(msg)
             with connection:
                 connection.executescript(_SCHEMA)
+                _add_missing_columns(connection)
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         except sqlite3.Error as error:
             msg = f"no se pudo preparar la base de datos: {error}"

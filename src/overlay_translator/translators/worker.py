@@ -19,6 +19,10 @@ Flujo de cada lectura ("japonés y luego traducción"):
 
 Un fallo persistente (clave inválida, sin cuota) desactiva la traducción hasta el
 siguiente reinicio, pero el texto japonés se sigue mostrando.
+
+El glosario activo se lee en cada lectura (es una instantánea inmutable): editarlo
+no obliga a reiniciar el hilo. La clave de caché de cada frase lleva la huella de
+sus términos, así que un término nuevo solo retraduce las frases que lo contienen.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from overlay_translator.core.glossary import EMPTY_GLOSSARY, cache_key_with_terms, merge_terms
 from overlay_translator.translators.base import TranslationError, TranslatorUnavailableError
 from overlay_translator.utils.timing import LatencyStats, LatencySummary
 
@@ -39,6 +44,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from overlay_translator.core.capture import LatestSlot
+    from overlay_translator.core.glossary import Glossary, GlossaryTerm
     from overlay_translator.core.history import HistoryEntry, HistoryStore
     from overlay_translator.ocr.base import OcrResult
     from overlay_translator.translators.base import Translator
@@ -101,9 +107,11 @@ class TranslationWorker(threading.Thread):
         *,
         context_lines: int = 4,
         history: HistoryStore | None = None,
+        glossary: Callable[[], Glossary] | None = None,
     ) -> None:
         super().__init__(name="translation", daemon=True)
         self._history = history
+        self._glossary: Callable[[], Glossary] = glossary or (lambda: EMPTY_GLOSSARY)
         self._factory = translator_factory
         self._source = source
         self._output = output
@@ -211,6 +219,7 @@ class TranslationWorker(threading.Thread):
         if translator is None:
             await self._run(None, None)
             return
+        translator.bind_cache(self._cache)
         logger.info("Traducción iniciada con %s", translator.name)
         async with translator:
             prepare = asyncio.create_task(translator.prepare())
@@ -263,10 +272,11 @@ class TranslationWorker(threading.Thread):
         """Publica ``item`` y lo traduce. Devuelve un resultado más nuevo si llegó antes."""
         texts = [block.text for block in item.blocks]
         key = translator.cache_key if translator is not None else None
-        known = tuple(self._cache.get(key, text) if key else None for text in texts)
+        terms, keys = self._glossary_keys(key, texts)
+        known = tuple(self._cache.get(keys[t], t) if t in keys else None for t in texts)
         engine = translator.name if translator is not None else None
         if translator is None or key is None or all(t is not None for t in known):
-            recorded = self._record(texts, known, engine) if translator is not None else ()
+            recorded = self._record(texts, known, translator, terms)
             self._output.put(
                 TranslatedResult(item, known, engine=engine, error=self.failure, recorded=recorded)
             )
@@ -284,7 +294,10 @@ class TranslationWorker(threading.Thread):
         started = time.perf_counter_ns()
         with self._lock:
             self._requests += 1
-        task = asyncio.ensure_future(translator.translate(missing, context=list(self._context)))
+        batch_terms = merge_terms(terms[text] for text in missing)
+        task = asyncio.ensure_future(
+            translator.translate(missing, context=list(self._context), terms=batch_terms)
+        )
         while not task.done():
             await asyncio.wait({task}, timeout=_POLL_TIMEOUT_S)
             if self._stop_event.is_set() and not task.done():
@@ -309,7 +322,7 @@ class TranslationWorker(threading.Thread):
         elapsed = time.perf_counter_ns() - started
         found = dict(zip(missing, translated, strict=True))
         for text, translation in found.items():
-            self._cache.put(key, text, translation)
+            self._cache.put(keys[text], text, translation)
         final = tuple(
             cached if cached is not None else found.get(text)
             for cached, text in zip(known, texts, strict=True)
@@ -324,23 +337,42 @@ class TranslationWorker(threading.Thread):
                 final,
                 engine=engine,
                 elapsed_ms=elapsed / _NS_PER_MS,
-                recorded=self._record(texts, final, engine),
+                recorded=self._record(texts, final, translator, terms),
             )
         )
         self._remember(texts)
         return None
 
+    def _glossary_keys(
+        self, key: str | None, texts: list[str]
+    ) -> tuple[dict[str, tuple[GlossaryTerm, ...]], dict[str, str]]:
+        """Términos del glosario de cada texto y su clave de caché (nada si no hay motor)."""
+        if key is None:
+            return {}, {}
+        glossary = self._glossary()
+        terms = {text: glossary.find(text) for text in dict.fromkeys(texts)}
+        return terms, {text: cache_key_with_terms(key, found) for text, found in terms.items()}
+
     def _record(
-        self, texts: list[str], translations: tuple[str | None, ...], engine: str | None
+        self,
+        texts: list[str],
+        translations: tuple[str | None, ...],
+        translator: Translator | None,
+        terms: dict[str, tuple[GlossaryTerm, ...]],
     ) -> tuple[HistoryEntry, ...]:
-        if self._history is None or engine is None:
+        if self._history is None or translator is None:
             return ()
         pairs = [
             (text, translation)
             for text, translation in zip(texts, translations, strict=True)
             if translation is not None
         ]
-        return tuple(self._history.add(pairs, engine))
+        pivots = {
+            text: middle
+            for text, _translation in pairs
+            if (middle := translator.intermediate(text, terms.get(text, ()))) is not None
+        }
+        return tuple(self._history.add(pairs, translator.name, pivots))
 
     def _remember(self, texts: list[str]) -> None:
         for text in texts:

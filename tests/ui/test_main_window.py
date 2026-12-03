@@ -151,3 +151,21 @@ def test_close_for_quit_does_not_hide_to_tray(
     window.close_for_quit()
     assert not window.isVisible()
     assert hidden == []
+
+
+def test_glossary_selector(qtbot: QtBot) -> None:
+    window = make(qtbot)
+    assert window.glossary_combo.count() == 1
+
+    emitted: list[str] = []
+    window.glossary_selected.connect(emitted.append)
+    window.set_glossaries(["Juego A", "Juego B"], "Juego B")
+
+    assert window.glossary_combo.count() == 3
+    assert window.glossary_combo.currentData() == "Juego B"
+    assert emitted == []
+
+    window.glossary_combo.activated.emit(0)
+    assert emitted == [""]
+    with qtbot.waitSignal(window.glossary_requested):
+        window.glossary_button.click()
