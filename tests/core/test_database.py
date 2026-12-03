@@ -125,7 +125,24 @@ def test_upgrades_version_1_database_without_losing_data(tmp_path: Path) -> None
         connection = db.connection()
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
         assert {"glossaries", "glossary_terms"} <= tables
-        assert connection.execute("SELECT source FROM history").fetchall() == [("はい",)]
+        assert connection.execute("SELECT source, pivot FROM history").fetchall() == [
+            ("はい", None)
+        ]
         assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    finally:
+        db.close()
+
+
+def test_upgrade_adds_pivot_column_once(tmp_path: Path) -> None:
+    path = tmp_path / "data.sqlite3"
+    Database(path).close()
+    raw = sqlite3.connect(path)
+    raw.execute("PRAGMA user_version = 2")
+    raw.close()
+
+    db = Database(path)
+    try:
+        columns = [row[1] for row in db.connection().execute("PRAGMA table_info(history)")]
+        assert columns.count("pivot") == 1
     finally:
         db.close()

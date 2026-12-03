@@ -174,6 +174,18 @@ class TranslationCache:
             self._remember(key, stored)
         return stored
 
+    def peek(self, engine_key: str, text: str) -> str | None:
+        """Como :meth:`get`, pero sin contar en las estadísticas ni reordenar.
+
+        Para consultas auxiliares (la versión intermedia que se guarda en el
+        historial) que no deben alterar la tasa de aciertos que ve el usuario.
+        """
+        with self._lock:
+            value = self._entries.get((engine_key, text))
+        if value is not None or self._disk is None:
+            return value
+        return self._disk.get(engine_key, text)
+
     def put(self, engine_key: str, text: str, translation: str) -> None:
         """Guarda una traducción en memoria y, si hay, en disco."""
         with self._lock:

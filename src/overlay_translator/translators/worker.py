@@ -219,6 +219,7 @@ class TranslationWorker(threading.Thread):
         if translator is None:
             await self._run(None, None)
             return
+        translator.bind_cache(self._cache)
         logger.info("Traducción iniciada con %s", translator.name)
         async with translator:
             prepare = asyncio.create_task(translator.prepare())
@@ -275,7 +276,7 @@ class TranslationWorker(threading.Thread):
         known = tuple(self._cache.get(keys[t], t) if t in keys else None for t in texts)
         engine = translator.name if translator is not None else None
         if translator is None or key is None or all(t is not None for t in known):
-            recorded = self._record(texts, known, engine) if translator is not None else ()
+            recorded = self._record(texts, known, translator, terms)
             self._output.put(
                 TranslatedResult(item, known, engine=engine, error=self.failure, recorded=recorded)
             )
@@ -336,7 +337,7 @@ class TranslationWorker(threading.Thread):
                 final,
                 engine=engine,
                 elapsed_ms=elapsed / _NS_PER_MS,
-                recorded=self._record(texts, final, engine),
+                recorded=self._record(texts, final, translator, terms),
             )
         )
         self._remember(texts)
@@ -353,16 +354,25 @@ class TranslationWorker(threading.Thread):
         return terms, {text: cache_key_with_terms(key, found) for text, found in terms.items()}
 
     def _record(
-        self, texts: list[str], translations: tuple[str | None, ...], engine: str | None
+        self,
+        texts: list[str],
+        translations: tuple[str | None, ...],
+        translator: Translator | None,
+        terms: dict[str, tuple[GlossaryTerm, ...]],
     ) -> tuple[HistoryEntry, ...]:
-        if self._history is None or engine is None:
+        if self._history is None or translator is None:
             return ()
         pairs = [
             (text, translation)
             for text, translation in zip(texts, translations, strict=True)
             if translation is not None
         ]
-        return tuple(self._history.add(pairs, engine))
+        pivots = {
+            text: middle
+            for text, _translation in pairs
+            if (middle := translator.intermediate(text, terms.get(text, ()))) is not None
+        }
+        return tuple(self._history.add(pairs, translator.name, pivots))
 
     def _remember(self, texts: list[str]) -> None:
         for text in texts:

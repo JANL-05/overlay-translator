@@ -194,6 +194,45 @@ def test_engine_and_preset(qtbot: QtBot) -> None:
     assert result.settings.translation.llm.model == "qwen3:8b"
 
 
+def test_pivot_round_trip_and_warnings(qtbot: QtBot) -> None:
+    dialog = make(qtbot, tab="translation")
+    page = dialog.translation
+    assert not page.pivot_engine_combo.isEnabled()
+    assert page.pivot_engine_combo.findData(TranslatorName.OFF.value) == -1
+
+    page.pivot_check.setChecked(True)
+    assert page.pivot_engine_combo.isEnabled()
+    assert page.pivot_warning.text() == ""
+
+    page.pivot_engine_combo.setCurrentIndex(
+        page.pivot_engine_combo.findData(TranslatorName.DEEPL.value)
+    )
+    assert "mismo motor" in page.pivot_warning.text()
+    for engine in (page.engine_combo, page.pivot_engine_combo):
+        engine.setCurrentIndex(engine.findData(TranslatorName.NLLB.value))
+    assert "NLLB" in page.pivot_warning.text()
+    page.target_combo.setCurrentIndex(page.target_combo.findData("en"))
+    assert "un solo paso" in page.pivot_warning.text()
+    page.engine_combo.setCurrentIndex(page.engine_combo.findData(TranslatorName.OFF.value))
+    assert "desactivada" in page.pivot_warning.text()
+
+    page.engine_combo.setCurrentIndex(page.engine_combo.findData(TranslatorName.GOOGLE.value))
+    page.target_combo.setCurrentIndex(page.target_combo.findData("es"))
+    page.pivot_engine_combo.setCurrentIndex(
+        page.pivot_engine_combo.findData(TranslatorName.LLM.value)
+    )
+    dialog.accept()
+
+    result = dialog.result_value()
+    assert result is not None
+    pivot = result.settings.translation.pivot
+    assert (pivot.enabled, pivot.engine, pivot.language) == (True, TranslatorName.LLM, "en")
+    assert result.settings.translation.uses_pivot
+
+    page.pivot_check.setChecked(False)
+    assert page.pivot_warning.text() == ""
+
+
 # ----------------------------------------------------------------------- OCR
 def test_ocr_page_round_trip(qtbot: QtBot) -> None:
     dialog = make(qtbot)

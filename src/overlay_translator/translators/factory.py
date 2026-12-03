@@ -34,12 +34,73 @@ def create_translator(
 ) -> Translator:
     """Instancia el motor elegido. Debe llamarse dentro del bucle que lo va a usar.
 
+    Con el pivote activado devuelve un :class:`PivotTranslator`: el motor del
+    pivote traduce del origen al idioma intermedio y el principal, de ahí al destino.
+
     Raises:
         TranslatorUnavailableError: falta la clave o el modelo, o el motor está desactivado.
     """
     source = settings.source_language
     target = settings.target_language
-    match settings.engine:
+    if not settings.uses_pivot:
+        return _create(
+            settings.engine,
+            settings,
+            secrets=secrets,
+            models_dir=models_dir,
+            source=source,
+            target=target,
+            progress=progress,
+        )
+
+    pivot = settings.pivot
+    if pivot.engine is TranslatorName.OFF:
+        msg = "elige el motor del primer paso de la traducción en dos pasos"
+        raise TranslatorUnavailableError(msg)
+    if pivot.engine is TranslatorName.NLLB and settings.engine is TranslatorName.NLLB:
+        # Dos copias del mismo modelo en memoria para un resultado peor que el directo.
+        msg = "NLLB ya traduce directamente; usa otro motor en uno de los dos pasos"
+        raise TranslatorUnavailableError(msg)
+    from overlay_translator.translators.pivot import PivotTranslator  # noqa: PLC0415
+
+    # Si falla el segundo, el primero se descarta sin cerrar: aún no ha abierto
+    # conexiones ni cargado modelos (eso ocurre en prepare() o al traducir).
+    first = _create(
+        pivot.engine,
+        settings,
+        secrets=secrets,
+        models_dir=models_dir,
+        source=source,
+        target=pivot.language,
+        progress=progress,
+    )
+    try:
+        second = _create(
+            settings.engine,
+            settings,
+            secrets=secrets,
+            models_dir=models_dir,
+            source=pivot.language,
+            target=target,
+            progress=progress,
+        )
+    except TranslatorUnavailableError as error:
+        msg = f"segundo paso: {error}"
+        raise TranslatorUnavailableError(msg) from error
+    return PivotTranslator(first, second)
+
+
+def _create(
+    engine: TranslatorName,
+    settings: TranslationSettings,
+    *,
+    secrets: SecretStore,
+    models_dir: Path,
+    source: str,
+    target: str,
+    progress: DownloadProgress | None,
+) -> Translator:
+    match engine:
         case TranslatorName.OFF:
             msg = "la traducción está desactivada"
             raise TranslatorUnavailableError(msg)

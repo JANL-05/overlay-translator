@@ -160,3 +160,19 @@ def test_disk_errors_behave_as_misses(db: Database, monkeypatch: pytest.MonkeyPa
     assert disk.size() == 0
     disk.clear()
     disk.prune()
+
+
+def test_peek_does_not_count_or_promote(db: Database) -> None:
+    cache = TranslationCache(max_entries=2, disk=DiskCache(db))
+    cache.put("k", "一", "uno")
+    cache.put("k", "二", "dos")
+    before = cache.stats()
+
+    assert cache.peek("k", "一") == "uno"
+    assert cache.peek("k", "三") is None
+    assert cache.stats() == before
+
+    cache.put("k", "三", "tres")  # «一» sigue siendo la más antigua: sale de memoria
+    assert cache.stats().size == 2
+    assert TranslationCache(disk=DiskCache(db)).peek("k", "一") == "uno"
+    assert TranslationCache().peek("k", "一") is None

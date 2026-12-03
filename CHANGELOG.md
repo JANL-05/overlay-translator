@@ -24,11 +24,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   - Vista previa con casillas antes de importar; opción de orden occidental (*Tomoya Okazaki*).
   - Crea el glosario con el título del juego, lo activa y no sobrescribe los términos que ya tenías salvo que lo pidas.
   - Datos de VNDB bajo licencia ODbL; solo se envía el texto de búsqueda.
-- ADR-0009.
+- **Traducción en dos pasos** (Configurar traducción… → *Pasar por el inglés*): un motor traduce del japonés al inglés y el principal, del inglés al idioma de destino.
+  - Por ejemplo, un LLM para el japonés y DeepL o Google para el español.
+  - El inglés se guarda en la caché (cambiar el segundo motor no repite el primero) y en el historial, que muestra la columna *Intermedia* y permite buscar en ella.
+  - El glosario se respeta en los dos pasos.
+- ADR-0009 y ADR-0010.
 
 ### Changed
 
-- La base de datos local pasa al esquema 2 (tablas de glosarios). La actualización es automática y conserva la caché y el historial.
+- La base de datos local pasa al esquema 3 (glosarios y traducción intermedia en el historial). La actualización es automática y conserva la caché y el historial.
 
 ## [1.1.0] - 2026-12-03
 
