@@ -14,11 +14,12 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from overlay_translator.core.models import Region
 from overlay_translator.ocr.base import OcrError, OcrResult, TextLine
+from overlay_translator.ocr.colors import estimate_colors
 from overlay_translator.ocr.postprocess import build_blocks
 from overlay_translator.ocr.preprocess import PreprocessConfig, preprocess
 from overlay_translator.utils.timing import LatencyStats, LatencySummary
@@ -172,6 +173,10 @@ class OcrWorker(threading.Thread):
             lines,
             min_score=self._settings.min_score,
             remove_furigana=self._settings.filter_furigana,
+        )
+        blocks = tuple(
+            replace(block, colors=estimate_colors(frame.image, block.box, frame.region))
+            for block in blocks
         )
         elapsed = time.perf_counter_ns() - started
         self._latency.add_ns(elapsed)

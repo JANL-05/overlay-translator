@@ -6,6 +6,7 @@ from overlay_translator.ocr.base import (
     OcrError,
     OcrResult,
     TextBlock,
+    TextColors,
     TextLine,
     TextOrientation,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "PreparedImage",
     "PreprocessConfig",
     "TextBlock",
+    "TextColors",
     "TextLine",
     "TextOrientation",
     "build_blocks",

@@ -50,6 +50,23 @@ class TextLine:
     orientation: TextOrientation = TextOrientation.HORIZONTAL
 
 
+type Rgb = tuple[int, int, int]
+"""Color en RGB de 8 bits."""
+
+
+@dataclass(frozen=True, slots=True)
+class TextColors:
+    """Colores del texto original: letra y fondo que la rodea."""
+
+    foreground: Rgb
+    background: Rgb
+
+    @staticmethod
+    def hex(color: Rgb) -> str:
+        """``(255, 200, 0)`` → ``"#FFC800"``."""
+        return "#{:02X}{:02X}{:02X}".format(*color)
+
+
 @dataclass(frozen=True, slots=True)
 class TextBlock:
     """Grupo de líneas que forman una unidad de traducción (un diálogo, una opción)."""
@@ -58,6 +75,8 @@ class TextBlock:
     box: Region
     lines: tuple[TextLine, ...]
     orientation: TextOrientation
+    colors: TextColors | None = None
+    """Colores estimados de la captura; ``None`` si no se pudieron distinguir."""
 
 
 @dataclass(frozen=True, slots=True)

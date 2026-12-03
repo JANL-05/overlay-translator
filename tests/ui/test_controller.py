@@ -251,6 +251,14 @@ def test_ocr_choice_restarts_only_ocr(
     )
 
 
+def test_match_colors_toggle_is_saved(controller: AppController, store: SettingsStore) -> None:
+    assert controller.tray.match_colors_action.isChecked()
+    controller.set_match_text_colors(enabled=False)
+    assert store.load().overlay.match_text_colors is False
+    assert not controller.tray.match_colors_action.isChecked()
+    assert controller.overlay.settings.match_text_colors is False
+
+
 def test_furigana_toggle_is_saved(controller: AppController, store: SettingsStore) -> None:
     controller.set_furigana_filter(enabled=False)
     assert store.load().ocr.filter_furigana is False

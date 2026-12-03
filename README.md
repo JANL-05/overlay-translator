@@ -90,6 +90,8 @@ Add-WindowsCapability -Online -Name "Language.OCR~~~ja-JP~0.0.1.0"
 
 La opción **Filtrar furigana** quita la lectura en kana que aparece sobre los kanji para que no se mezcle con el texto principal.
 
+En el modo **Sobre el texto original**, **Copiar colores del texto original** (en *Modo de visualización*) pinta cada bloque con el color de letra y de fondo del juego, de modo que el nombre de un personaje conserva su color y el texto se integra en la caja de diálogo.
+
 ## Desarrollo
 
 Requisitos: [Git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/) y [GitHub CLI](https://cli.github.com/). uv instala automáticamente Python 3.12 para el proyecto.

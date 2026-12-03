@@ -38,11 +38,15 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QHideEvent, QShowEvent
 
     from overlay_translator.core.models import Region
+    from overlay_translator.ocr.base import TextColors
 
 logger = logging.getLogger(__name__)
 
 TOPMOST_REASSERT_MS: Final = 1000
 _MAX_TEXT_HEIGHT: Final = 100_000
+MATCHED_OPACITY: Final = 1.0
+"""Opacidad del fondo copiado: tapa del todo el japonés y, al ser del mismo color
+que la caja original, no se nota el recuadro."""
 _WRAP_FLAGS: Final = Qt.TextFlag.TextWordWrap
 
 
@@ -52,6 +56,22 @@ class OverlayBlock:
 
     text: str
     anchor: Region
+    colors: TextColors | None = None
+    """Colores del texto original, si se pudieron estimar."""
+
+
+def _block_colors(layout: BlockLayout, background: QColor, text: QColor) -> tuple[QColor, QColor]:
+    """Fondo y letra de un bloque: los del original si los hay, o los configurados.
+
+    Con colores copiados, el fondo es opaco: así tapa el texto japonés y el
+    bloque se confunde con la caja original del juego.
+    """
+    colors = layout.colors
+    if colors is None:
+        return background, text
+    fill = QColor(*colors.background)
+    fill.setAlphaF(MATCHED_OPACITY)
+    return fill, QColor(*colors.foreground)
 
 
 def screen_mapper_from_qt() -> ScreenMapper:
@@ -200,6 +220,7 @@ class OverlayWindow(QWidget):
                 font_px=style.font_size_px,
                 min_font_px=style.min_font_size_px,
                 padding=style.padding_px,
+                colors=block.colors if style.match_text_colors else None,
             )
             for block in self._blocks
         )
@@ -254,11 +275,12 @@ class OverlayWindow(QWidget):
                 local = layout.rect.translated(-origin.x(), -origin.y())
                 box = QRectF(local.x, local.y, local.width, local.height)
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(background)
+                fill, ink = _block_colors(layout, background, text_color)
+                painter.setBrush(fill)
                 painter.drawRoundedRect(box, style.corner_radius_px, style.corner_radius_px)
-                painter.setPen(text_color)
+                painter.setPen(ink)
                 painter.setFont(_font(style.font_family, layout.font_px))
-                pad = style.padding_px
+                pad = layout.padding
                 text_box = _to_qrect(local).adjusted(pad, pad, -pad, -pad)
                 painter.drawText(
                     text_box,

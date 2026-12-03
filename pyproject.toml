@@ -101,6 +101,8 @@ select = [
 ignore = [
     "PLR0913",  # muchos argumentos: habitual en constructores de motores
 ]
+# Puntuación japonesa de ancho completo: el OCR la reconoce y el código la trata a propósito.
+allowed-confusables = ["（", "）", "，", "．", "！", "？", "：", "〔", "〕"]
 
 [tool.ruff.lint.flake8-type-checking]
 # pydantic necesita los tipos de los campos en tiempo de ejecución para validar.
