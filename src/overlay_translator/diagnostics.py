@@ -121,7 +121,9 @@ def _check_qt() -> str:
     from PySide6.QtWidgets import QApplication  # noqa: PLC0415
 
     from overlay_translator.ui.tray import build_app_icon  # noqa: PLC0415
+    from overlay_translator.utils.qt_offscreen import use_system_fonts  # noqa: PLC0415
 
+    use_system_fonts()
     app = QApplication.instance() or QApplication([sys.argv[0], "-platform", "offscreen"])
     icon = build_app_icon()
     if icon.isNull():
@@ -130,6 +132,16 @@ def _check_qt() -> str:
     return (
         f"PySide6 {pyside_version}, plataforma {QApplication.platformName()} ({type(app).__name__})"
     )
+
+
+def ocr_matches(text: str, expected: str = SAMPLE_TEXT, minimum: float = 0.6) -> bool:
+    """Si el OCR reconoció al menos ``minimum`` de los caracteres esperados.
+
+    Se admite algún error (un OCR real puede confundir un kana), pero un texto
+    vacío o ajeno significa que la imagen o el motor no funcionan.
+    """
+    found = sum(1 for char in expected if char in text)
+    return found >= minimum * len(expected)
 
 
 def _check_ocr() -> str:
@@ -148,6 +160,12 @@ def _check_ocr() -> str:
     ):
         lines = engine.recognize(image)
     text = "".join(line.text for line in lines)
+    if not ocr_matches(text):
+        msg = (
+            f"{engine.name} leyó «{text}» en lugar de «{SAMPLE_TEXT}» "
+            "(¿faltan fuentes japonesas o los modelos del OCR?)"
+        )
+        raise RuntimeError(msg)
     return f"{engine.name}: «{text}»"
 
 

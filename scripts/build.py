@@ -141,6 +141,9 @@ def render_icon_pngs() -> list[tuple[int, bytes]]:
 
     sys.path.insert(0, str(ROOT / "src"))
     from overlay_translator.ui.tray import ICON_SIZES, render_app_icon  # noqa: PLC0415
+    from overlay_translator.utils.qt_offscreen import use_system_fonts  # noqa: PLC0415
+
+    use_system_fonts()
 
     app = QGuiApplication.instance() or QGuiApplication([])
     del app

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from overlay_translator import __version__, diagnostics
-from overlay_translator.diagnostics import run_checks, run_smoke_test
+from overlay_translator.diagnostics import ocr_matches, run_checks, run_smoke_test
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,3 +62,16 @@ def test_smoke_test_writes_report_and_exit_code(
     data = json.loads(target.read_text(encoding="utf-8"))
     assert data["ok"] is (expected == 0)
     assert data["checks"][0]["name"] == "única"
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("日本語のテスト", True),
+        ("日本語のテスド", True),
+        ("日本", False),
+        ("", False),
+    ],
+)
+def test_ocr_matches_requires_most_characters(text: str, ok: bool) -> None:
+    assert ocr_matches(text) is ok
