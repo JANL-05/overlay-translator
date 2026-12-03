@@ -10,13 +10,16 @@ from overlay_translator.config.settings import (
     AppSettings,
     CaptureSettings,
     DisplayMode,
+    OcrEngineName,
+    OcrModelSize,
+    OcrSettings,
     SettingsStore,
     SubtitlePosition,
 )
 from overlay_translator.core.models import Region
 from overlay_translator.ui.controller import AppController, choose_backend
 from overlay_translator.ui.hotkey_dialog import HotkeyDialog
-from tests.fakes import ScriptedBackend
+from tests.fakes import FakeOcrEngine, ScriptedBackend
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -25,6 +28,7 @@ if TYPE_CHECKING:
     from pytestqt.qtbot import QtBot
 
     from overlay_translator.core.capture import CaptureBackend, CaptureBackendName
+    from overlay_translator.ocr import OcrEngine
 
 REGION = Region(0, 0, 64, 32)
 
@@ -54,12 +58,42 @@ def recorder() -> BackendRecorder:
     return BackendRecorder()
 
 
+class OcrRecorder:
+    """Fábrica de motores OCR simulados que anota los ajustes recibidos."""
+
+    def __init__(self) -> None:
+        self.requested: list[OcrSettings] = []
+
+    def __call__(self, settings: OcrSettings) -> OcrEngine:
+        self.requested.append(settings)
+        return FakeOcrEngine()
+
+
+@pytest.fixture
+def ocr_recorder() -> OcrRecorder:
+    return OcrRecorder()
+
+
+def make_controller(
+    store: SettingsStore,
+    recorder: BackendRecorder,
+    ocr: OcrRecorder | None = None,
+    **kwargs: object,
+) -> AppController:
+    return AppController(
+        store,
+        backend_factory=recorder,
+        ocr_factory=ocr or OcrRecorder(),
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
 @pytest.fixture
 def controller(
-    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder, ocr_recorder: OcrRecorder
 ) -> Iterator[AppController]:
     del qtbot
-    ctrl = AppController(store, backend_factory=recorder)
+    ctrl = make_controller(store, recorder, ocr_recorder)
     ctrl.start()
     yield ctrl
     ctrl.shutdown()
@@ -88,16 +122,23 @@ def test_no_capture_without_region(controller: AppController) -> None:
     assert controller.diagnostics_text() is None
 
 
-def test_set_region_starts_capture_and_persists(
+def test_set_region_runs_capture_and_ocr(
     qtbot: QtBot, controller: AppController, store: SettingsStore
 ) -> None:
     controller.set_region(REGION)
-    qtbot.waitUntil(lambda: controller.frames_received >= 2, timeout=3000)
+    qtbot.waitUntil(lambda: controller.last_result is not None, timeout=3000)
     assert store.load().capture.region == REGION
+    result = controller.last_result
+    assert result is not None
+    assert result.region == REGION
+    assert result.text.startswith("テキスト")
+    shown = [layout.text for layout in controller.overlay.layouts]
+    assert any("テキスト" in text for text in shown)
     text = controller.diagnostics_text()
     assert text is not None
     assert "scripted" in text
     assert "64x32" in text
+    assert "fake-ocr" in text
 
 
 def test_new_region_reuses_worker(qtbot: QtBot, controller: AppController) -> None:
@@ -113,7 +154,7 @@ def test_backend_override_wins(
     qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
 ) -> None:
     del qtbot
-    ctrl = AppController(store, backend_factory=recorder, backend_override="mss")
+    ctrl = make_controller(store, recorder, backend_override="mss")
     try:
         ctrl.set_region(REGION)
         worker = ctrl.worker
@@ -134,7 +175,7 @@ def test_saved_region_resumes_on_start(
             update={"capture": settings.capture.model_copy(update={"region": REGION})}
         )
     )
-    ctrl = AppController(store, backend_factory=recorder)
+    ctrl = make_controller(store, recorder)
     try:
         ctrl.start()
         assert ctrl.worker is not None
@@ -147,14 +188,17 @@ def test_shutdown_stops_capture(
     qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
 ) -> None:
     del qtbot
-    ctrl = AppController(store, backend_factory=recorder)
+    ctrl = make_controller(store, recorder)
     ctrl.start()
     ctrl.set_region(REGION)
-    worker = ctrl.worker
+    worker, ocr = ctrl.worker, ctrl.ocr_worker
     assert worker is not None
+    assert ocr is not None
     ctrl.shutdown()
     assert not worker.is_alive()
+    assert not ocr.is_alive()
     assert ctrl.worker is None
+    assert ctrl.ocr_worker is None
 
 
 def test_toggle_overlay(controller: AppController) -> None:
@@ -175,12 +219,66 @@ def test_display_choice_is_saved(controller: AppController, store: SettingsStore
     assert controller.overlay.settings == overlay
 
 
-def test_diagnostics_off_clears_overlay(qtbot: QtBot, controller: AppController) -> None:
+def test_diagnostics_off_keeps_ocr_text(qtbot: QtBot, controller: AppController) -> None:
     controller.set_region(REGION)
-    qtbot.waitUntil(lambda: bool(controller.overlay.layouts), timeout=3000)
+    qtbot.waitUntil(lambda: controller.last_result is not None, timeout=3000)
     controller.set_diagnostics(enabled=False)
-    assert not controller.overlay.layouts
+    shown = "\n".join(layout.text for layout in controller.overlay.layouts)
+    assert "テキスト" in shown
+    assert "Captura" not in shown
     assert controller.settings.overlay.show_diagnostics is False
+
+
+def test_ocr_choice_restarts_only_ocr(
+    qtbot: QtBot, controller: AppController, store: SettingsStore, ocr_recorder: OcrRecorder
+) -> None:
+    controller.set_region(REGION)
+    capture, ocr = controller.worker, controller.ocr_worker
+    assert ocr is not None
+    assert ocr.wait_ready(2.0)
+    controller.set_ocr_choice("rapidocr_medium")
+    assert controller.worker is capture
+    assert controller.ocr_worker is not ocr
+    new_ocr = controller.ocr_worker
+    assert new_ocr is not None
+    assert new_ocr.wait_ready(2.0)
+    assert ocr_recorder.requested[-1].model is OcrModelSize.MEDIUM
+    assert store.load().ocr.model is OcrModelSize.MEDIUM
+    controller.set_ocr_choice("windows")
+    assert store.load().ocr.engine is OcrEngineName.WINDOWS
+    qtbot.waitUntil(
+        lambda: ocr_recorder.requested[-1].engine is OcrEngineName.WINDOWS, timeout=2000
+    )
+
+
+def test_furigana_toggle_is_saved(controller: AppController, store: SettingsStore) -> None:
+    controller.set_furigana_filter(enabled=False)
+    assert store.load().ocr.filter_furigana is False
+    assert not controller.tray.furigana_action.isChecked()
+
+
+def test_ocr_failure_is_shown_in_diagnostics(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
+) -> None:
+    del qtbot
+
+    def broken(_settings: OcrSettings) -> OcrEngine:
+        from overlay_translator.ocr import OcrEngineUnavailableError  # noqa: PLC0415
+
+        msg = "falta el idioma"
+        raise OcrEngineUnavailableError(msg)
+
+    ctrl = AppController(store, backend_factory=recorder, ocr_factory=broken)
+    try:
+        ctrl.set_region(REGION)
+        ocr = ctrl.ocr_worker
+        assert ocr is not None
+        assert ocr.wait_ready(2.0)
+        text = ctrl.diagnostics_text()
+        assert text is not None
+        assert "OCR no disponible: falta el idioma" in text
+    finally:
+        ctrl.shutdown()
 
 
 def test_configure_hotkeys_saves_new_binding(

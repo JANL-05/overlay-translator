@@ -28,6 +28,7 @@ from overlay_translator.ui.overlay_layout import (
     MeasureText,
     layout_inline,
     layout_subtitle,
+    separate_blocks,
 )
 from overlay_translator.utils import win32
 
@@ -190,7 +191,7 @@ class OverlayWindow(QWidget):
                 ),
             )
 
-        return tuple(
+        inline = tuple(
             layout_inline(
                 block.text,
                 mapper.to_logical(block.anchor),
@@ -202,6 +203,8 @@ class OverlayWindow(QWidget):
             )
             for block in self._blocks
         )
+        anchor_region = self._region or self._blocks[0].anchor
+        return separate_blocks(inline, mapper.screen_for(anchor_region).logical_rect)
 
     def _refresh_visibility(self) -> None:
         should_show = self._enabled and bool(self._layouts)

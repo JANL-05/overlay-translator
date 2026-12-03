@@ -12,7 +12,12 @@ from PySide6.QtCore import QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
-from overlay_translator.config.settings import DisplayMode, SubtitlePosition
+from overlay_translator.config.settings import (
+    DisplayMode,
+    OcrEngineName,
+    OcrModelSize,
+    SubtitlePosition,
+)
 
 if TYPE_CHECKING:
     from overlay_translator.config.settings import AppSettings
@@ -25,6 +30,31 @@ DISPLAY_CHOICES: Final[tuple[tuple[str, str, DisplayMode, SubtitlePosition], ...
     ("subtitle_above", "Subtítulo encima", DisplayMode.SUBTITLE, SubtitlePosition.ABOVE),
     ("inline", "Sobre el texto original", DisplayMode.INLINE, SubtitlePosition.BELOW),
 )
+
+
+# Opciones del submenú "Motor OCR": (clave, texto, motor, tamaño de modelo).
+OCR_CHOICES: Final[tuple[tuple[str, str, OcrEngineName, OcrModelSize], ...]] = (
+    (
+        "rapidocr_small",
+        "RapidOCR rápido (PP-OCRv6 small)",
+        OcrEngineName.RAPIDOCR,
+        OcrModelSize.SMALL,
+    ),
+    (
+        "rapidocr_medium",
+        "RapidOCR preciso (PP-OCRv6 medium, se descarga)",
+        OcrEngineName.RAPIDOCR,
+        OcrModelSize.MEDIUM,
+    ),
+    ("windows", "Windows OCR (ligero, sin vertical)", OcrEngineName.WINDOWS, OcrModelSize.SMALL),
+)
+
+
+def ocr_choice_key(engine: OcrEngineName, model: OcrModelSize) -> str:
+    """Clave del submenú de OCR que corresponde a la configuración actual."""
+    if engine is OcrEngineName.WINDOWS:
+        return "windows"
+    return "rapidocr_medium" if model is OcrModelSize.MEDIUM else "rapidocr_small"
 
 
 def display_choice_key(mode: DisplayMode, position: SubtitlePosition) -> str:
@@ -63,6 +93,8 @@ class TrayMenu(QObject):
     display_choice_selected = Signal(str)
     configure_hotkeys_requested = Signal()
     diagnostics_toggled = Signal(bool)
+    ocr_choice_selected = Signal(str)
+    furigana_toggled = Signal(bool)
     quit_requested = Signal()
 
     def __init__(self, settings: AppSettings, parent: QObject | None = None) -> None:
@@ -78,19 +110,8 @@ class TrayMenu(QObject):
         self.toggle_action.setChecked(True)
         self.toggle_action.triggered.connect(self.toggle_overlay_requested)
 
-        display_menu = self.menu.addMenu("Modo de visualización")
-        self._display_group = QActionGroup(self.menu)
-        self._display_actions: dict[str, QAction] = {}
-        for key, label, _mode, _position in DISPLAY_CHOICES:
-            action = QAction(label, self.menu)
-            action.setCheckable(True)
-            action.setData(key)
-            self._display_group.addAction(action)
-            display_menu.addAction(action)
-            self._display_actions[key] = action
-        self._display_group.triggered.connect(
-            lambda action: self.display_choice_selected.emit(str(action.data()))
-        )
+        display_menu = self._build_display_menu()
+        self._build_ocr_menu()
 
         self.hotkeys_action = QAction("Configurar atajos…", self.menu)
         self.hotkeys_action.triggered.connect(self.configure_hotkeys_requested)
@@ -111,6 +132,42 @@ class TrayMenu(QObject):
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(self._on_activated)
         self.apply_settings(settings)
+
+    def _build_display_menu(self) -> QMenu:
+        display_menu = self.menu.addMenu("Modo de visualización")
+        self._display_group = QActionGroup(self.menu)
+        self._display_actions: dict[str, QAction] = {}
+        for key, label, _mode, _position in DISPLAY_CHOICES:
+            action = QAction(label, self.menu)
+            action.setCheckable(True)
+            action.setData(key)
+            self._display_group.addAction(action)
+            display_menu.addAction(action)
+            self._display_actions[key] = action
+        self._display_group.triggered.connect(
+            lambda action: self.display_choice_selected.emit(str(action.data()))
+        )
+        return display_menu
+
+    def _build_ocr_menu(self) -> None:
+        ocr_menu = self.menu.addMenu("Motor OCR")
+        self._ocr_group = QActionGroup(self.menu)
+        self._ocr_actions: dict[str, QAction] = {}
+        for key, label, _engine, _model in OCR_CHOICES:
+            action = QAction(label, self.menu)
+            action.setCheckable(True)
+            action.setData(key)
+            self._ocr_group.addAction(action)
+            ocr_menu.addAction(action)
+            self._ocr_actions[key] = action
+        self._ocr_group.triggered.connect(
+            lambda action: self.ocr_choice_selected.emit(str(action.data()))
+        )
+        ocr_menu.addSeparator()
+        self.furigana_action = QAction("Filtrar furigana", self.menu)
+        self.furigana_action.setCheckable(True)
+        self.furigana_action.toggled.connect(self.furigana_toggled)
+        ocr_menu.addAction(self.furigana_action)
 
     def apply_settings(self, settings: AppSettings) -> None:
         """Refleja la configuración en los textos y casillas del menú."""
@@ -145,3 +202,10 @@ class TrayMenu(QObject):
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self.select_region_requested.emit()
+
+
+def _set_checked_silently(action: QAction, checked: bool) -> None:
+    """Marca la casilla sin emitir ``toggled`` (evita bucles con el controlador)."""
+    action.blockSignals(True)
+    action.setChecked(checked)
+    action.blockSignals(False)

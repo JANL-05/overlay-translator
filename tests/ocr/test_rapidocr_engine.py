@@ -1,0 +1,93 @@
+"""Pruebas de RapidOCR con el modelo PP-OCRv6 small incluido en el paquete.
+
+No necesitan red: el modelo small viene dentro de la rueda de rapidocr.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from overlay_translator.config.settings import OcrDevice, OcrModelSize
+from overlay_translator.core.models import Region
+from overlay_translator.ocr.base import OcrError, TextOrientation
+from overlay_translator.ocr.postprocess import build_blocks
+from overlay_translator.ocr.preprocess import PreprocessConfig, preprocess
+from overlay_translator.ocr.rapidocr_engine import RapidOcrEngine, build_params, quad_to_region
+from tests.ocr.images import load_bgra
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+
+@pytest.fixture(scope="module")
+def engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RapidOcrEngine]:
+    with RapidOcrEngine(models_dir=tmp_path_factory.mktemp("models")) as ocr:
+        yield ocr
+
+
+def read_blocks(engine: RapidOcrEngine, name: str) -> list[str]:
+    prepared = preprocess(load_bgra(name), PreprocessConfig())
+    return [block.text for block in build_blocks(engine.recognize(prepared.image), min_score=0.5)]
+
+
+def test_quad_to_region() -> None:
+    quad = [[10.2, 25.0], [107.0, 26.0], [106.0, 69.6], [9.4, 67.0]]
+    assert quad_to_region(quad) == Region(9, 25, 98, 45)
+
+
+def test_build_params_small_uses_bundled_model(tmp_path: Path) -> None:
+    params = build_params(
+        model=OcrModelSize.SMALL,
+        device=OcrDevice.CPU,
+        threads=2,
+        min_score=0.5,
+        models_dir=tmp_path,
+    )
+    assert params["Det.limit_type"] == "max"
+    assert params["EngineConfig.onnxruntime.intra_op_num_threads"] == 2
+    assert params["EngineConfig.onnxruntime.use_dml"] is False
+    assert "Global.model_root_dir" not in params
+
+
+def test_build_params_medium_downloads_to_user_dir(tmp_path: Path) -> None:
+    params = build_params(
+        model=OcrModelSize.MEDIUM,
+        device=OcrDevice.DIRECTML,
+        threads=4,
+        min_score=0.3,
+        models_dir=tmp_path,
+    )
+    assert params["Global.model_root_dir"] == str(tmp_path)
+    assert params["EngineConfig.onnxruntime.use_dml"] is True
+
+
+def test_reads_dialogue_as_one_block(engine: RapidOcrEngine) -> None:
+    assert read_blocks(engine, "dialogue") == [
+        "村長「よく来てくれた、旅の者よ。この村は最近、魔物に襲われて困っておるのじゃ。"
+        "どうか力を貸してはくれんかのう......」"  # NFKC: … → ...
+    ]
+
+
+def test_reads_menu_items_separately(engine: RapidOcrEngine) -> None:
+    assert read_blocks(engine, "menu") == ["アイテム", "装備", "セーブ"]
+
+
+def test_reads_vertical_text_right_to_left(engine: RapidOcrEngine) -> None:
+    prepared = preprocess(load_bgra("vertical"), PreprocessConfig())
+    blocks = build_blocks(engine.recognize(prepared.image))
+    assert [block.text for block in blocks] == ["吾輩は猫である名前はまだ無い"]
+    assert blocks[0].orientation is TextOrientation.VERTICAL
+
+
+def test_removes_furigana(engine: RapidOcrEngine) -> None:
+    assert read_blocks(engine, "furigana") == ["魔王を倒す勇者"]
+
+
+def test_closed_engine_raises(tmp_path: Path) -> None:
+    ocr = RapidOcrEngine(models_dir=tmp_path)
+    ocr.close()
+    with pytest.raises(OcrError, match="cerrado"):
+        ocr.recognize(preprocess(load_bgra("menu"), PreprocessConfig()).image)
