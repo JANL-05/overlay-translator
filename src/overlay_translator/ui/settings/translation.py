@@ -1,6 +1,6 @@
-"""Diálogo de configuración de la traducción: idioma, claves y servidor LLM.
+"""Pestaña «Traducción»: motor, idioma, claves de API y servidor LLM.
 
-Las claves nunca se muestran ni se guardan en ``settings.json``: el diálogo solo
+Las claves nunca se muestran ni se guardan en ``settings.json``: la pestaña solo
 indica si hay una guardada, y el controlador las escribe en el Administrador de
 credenciales de Windows a través de :class:`SecretStore`. Un campo vacío deja la
 clave como estaba; para quitarla está el botón «Borrar».
@@ -8,21 +8,16 @@ clave como estaba; para quitarla está el botón «Borrar».
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from pydantic import ValidationError
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QMessageBox,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -31,11 +26,14 @@ from PySide6.QtWidgets import (
 
 from overlay_translator.config.languages import LANGUAGES
 from overlay_translator.config.secrets import SecretName
-from overlay_translator.config.settings import LlmSettings, TranslationSettings
+from overlay_translator.config.settings import TranslatorName
 from overlay_translator.translators.llm import LM_STUDIO_URL, OLLAMA_URL, OPENAI_URL
+from overlay_translator.ui.tray import TRANSLATION_CHOICES
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from overlay_translator.config.settings import LlmSettings, TranslationSettings
 
 LLM_PRESETS: Final[tuple[tuple[str, str], ...]] = (
     ("OpenAI", OPENAI_URL),
@@ -51,19 +49,7 @@ STORED_PLACEHOLDER: Final = "guardada · escribe para sustituirla"
 EMPTY_PLACEHOLDER: Final = "sin clave"
 
 
-@dataclass(frozen=True, slots=True)
-class TranslationDialogResult:
-    """Lo que el usuario aceptó.
-
-    ``secrets`` solo contiene las claves que cambian: un texto nuevo para guardar
-    o una cadena vacía para borrarla.
-    """
-
-    settings: TranslationSettings
-    secrets: dict[SecretName, str] = field(default_factory=dict)
-
-
-class _SecretField(QWidget):
+class SecretField(QWidget):
     """Campo de contraseña con botón de borrado; no muestra la clave guardada."""
 
     def __init__(self, name: SecretName, *, stored: bool, parent: QWidget | None = None) -> None:
@@ -103,8 +89,8 @@ class _SecretField(QWidget):
         return "" if self._delete else None
 
 
-class TranslationDialog(QDialog):
-    """Idioma de destino, claves de API y servidor compatible con OpenAI."""
+class TranslationPage(QWidget):
+    """Motor, idioma de destino, claves y servidor compatible con OpenAI."""
 
     def __init__(
         self,
@@ -113,11 +99,12 @@ class TranslationDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Configurar traducción")
-        self.setMinimumWidth(480)
         self._current = current
-        self._result: TranslationDialogResult | None = None
 
+        self.engine_combo = QComboBox(self)
+        for engine, label in TRANSLATION_CHOICES:
+            self.engine_combo.addItem(label, engine.value)
+        self.engine_combo.setCurrentIndex(max(self.engine_combo.findData(current.engine.value), 0))
         self.target_combo = QComboBox(self)
         for code, entry in LANGUAGES.items():
             if code != current.source_language:
@@ -130,11 +117,12 @@ class TranslationDialog(QDialog):
         self.context_spin.setValue(current.context_lines)
         self.context_spin.setToolTip("Bloques anteriores que se envían como contexto (DeepL, LLM)")
         general = QFormLayout()
+        general.addRow("Motor", self.engine_combo)
         general.addRow("Traducir al", self.target_combo)
         general.addRow("Líneas de contexto", self.context_spin)
 
         self._secrets = {
-            name: _SecretField(name, stored=stored_secrets.get(name, False), parent=self)
+            name: SecretField(name, stored=stored_secrets.get(name, False), parent=self)
             for name in SecretName
         }
         keys_box = QGroupBox("Servicios en la nube", self)
@@ -149,19 +137,11 @@ class TranslationDialog(QDialog):
         keys_hint.setWordWrap(True)
         keys.addRow(keys_hint)
 
-        llm_box = self._build_llm_box(current.llm)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-
         layout = QVBoxLayout(self)
         layout.addLayout(general)
         layout.addWidget(keys_box)
-        layout.addWidget(llm_box)
-        layout.addWidget(buttons)
+        layout.addWidget(self._build_llm_box(current.llm))
+        layout.addStretch(1)
 
     def _build_llm_box(self, current: LlmSettings) -> QGroupBox:
         llm_box = QGroupBox("LLM compatible con OpenAI", self)
@@ -182,57 +162,38 @@ class TranslationDialog(QDialog):
         llm.addRow("Modelo", self.model_edit)
         llm.addRow("Temperatura", self.temperature_spin)
         llm.addRow(SECRET_LABELS[SecretName.LLM], self._secrets[SecretName.LLM])
-        llm_hint = QLabel("Ollama y LM Studio no necesitan clave.", llm_box)
-        llm.addRow(llm_hint)
+        llm.addRow(QLabel("Ollama y LM Studio no necesitan clave.", llm_box))
         return llm_box
 
+    def _on_preset(self, index: int) -> None:
+        self.url_combo.setEditText(str(self.url_combo.itemData(index)))
+
     def secret_field(self, name: SecretName) -> QLineEdit:
-        """Campo de texto de una clave (para pruebas)."""
+        """Campo de texto de una clave."""
         return self._secrets[name].edit
 
     def clear_secret(self, name: SecretName) -> None:
         """Marca una clave para borrarla al aceptar."""
         self._secrets[name].clear_button.click()
 
-    def _on_preset(self, index: int) -> None:
-        self.url_combo.setEditText(str(self.url_combo.itemData(index)))
+    def values(self) -> dict[str, Any]:
+        """Campos de :class:`TranslationSettings` que controla esta pestaña (sin validar)."""
+        llm = {
+            "base_url": self.url_combo.currentText().strip(),
+            "model": self.model_edit.text().strip(),
+            "temperature": self.temperature_spin.value(),
+        }
+        return {
+            "engine": TranslatorName(str(self.engine_combo.currentData())),
+            "target_language": str(self.target_combo.currentData()),
+            "context_lines": self.context_spin.value(),
+            "llm": self._current.llm.model_dump() | llm,
+        }
 
-    def collect(self) -> TranslationDialogResult:
-        """Lee los campos y valida.
-
-        Raises:
-            ValidationError: si la URL o algún valor no son válidos.
-        """
-        llm = LlmSettings(
-            base_url=self.url_combo.currentText(),
-            model=self.model_edit.text(),
-            temperature=self.temperature_spin.value(),
-        )
-        settings = TranslationSettings.model_validate(
-            self._current.model_dump()
-            | {
-                "target_language": str(self.target_combo.currentData()),
-                "context_lines": self.context_spin.value(),
-                "llm": llm.model_dump(),
-            }
-        )
-        changes = {
+    def secret_changes(self) -> dict[SecretName, str]:
+        """Claves que cambian: texto nuevo para guardar o ``""`` para borrar."""
+        return {
             name: value
             for name, secret in self._secrets.items()
             if (value := secret.change()) is not None
         }
-        return TranslationDialogResult(settings, changes)
-
-    def result_value(self) -> TranslationDialogResult | None:
-        """Lo aceptado, o ``None`` si se canceló."""
-        return self._result
-
-    def accept(self) -> None:
-        """Solo cierra si los valores son válidos."""
-        try:
-            self._result = self.collect()
-        except ValidationError as error:
-            details = "\n".join(str(item["msg"]) for item in error.errors())
-            QMessageBox.warning(self, "Configuración no válida", details)
-            return
-        super().accept()

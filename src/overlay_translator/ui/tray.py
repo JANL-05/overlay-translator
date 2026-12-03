@@ -102,13 +102,13 @@ class TrayMenu(QObject):
     select_region_requested = Signal()
     toggle_overlay_requested = Signal()
     display_choice_selected = Signal(str)
-    configure_hotkeys_requested = Signal()
+    settings_requested = Signal(str)
+    history_requested = Signal()
     diagnostics_toggled = Signal(bool)
     ocr_choice_selected = Signal(str)
     furigana_toggled = Signal(bool)
     match_colors_toggled = Signal(bool)
     translator_selected = Signal(str)
-    configure_translation_requested = Signal()
     quit_requested = Signal()
 
     def __init__(self, settings: AppSettings, parent: QObject | None = None) -> None:
@@ -128,8 +128,10 @@ class TrayMenu(QObject):
         self._build_ocr_menu()
         self._build_translation_menu()
 
-        self.hotkeys_action = QAction("Configurar atajos…", self.menu)
-        self.hotkeys_action.triggered.connect(self.configure_hotkeys_requested)
+        self.history_action = QAction(self.menu)
+        self.history_action.triggered.connect(self.history_requested)
+        self.settings_action = QAction("Ajustes…", self.menu)
+        self.settings_action.triggered.connect(lambda: self.settings_requested.emit("appearance"))
         self.diagnostics_action = QAction("Mostrar diagnóstico de captura", self.menu)
         self.diagnostics_action.setCheckable(True)
         self.diagnostics_action.toggled.connect(self.diagnostics_toggled)
@@ -139,7 +141,8 @@ class TrayMenu(QObject):
         self.menu.insertAction(display_menu.menuAction(), self.select_action)
         self.menu.insertAction(display_menu.menuAction(), self.toggle_action)
         self.menu.addSeparator()
-        self.menu.addAction(self.hotkeys_action)
+        self.menu.addAction(self.history_action)
+        self.menu.addAction(self.settings_action)
         self.menu.addAction(self.diagnostics_action)
         self.menu.addSeparator()
         self.menu.addAction(self.quit_action)
@@ -206,7 +209,9 @@ class TrayMenu(QObject):
         )
         menu.addSeparator()
         self.translation_settings_action = QAction("Configurar traducción…", self.menu)
-        self.translation_settings_action.triggered.connect(self.configure_translation_requested)
+        self.translation_settings_action.triggered.connect(
+            lambda: self.settings_requested.emit("translation")
+        )
         menu.addAction(self.translation_settings_action)
 
     def apply_settings(self, settings: AppSettings) -> None:
@@ -214,6 +219,7 @@ class TrayMenu(QObject):
         hotkeys = settings.hotkeys
         self.select_action.setText(f"Seleccionar región\t{hotkeys.select_region}")
         self.toggle_action.setText(f"Mostrar overlay\t{hotkeys.toggle_overlay}")
+        self.history_action.setText(f"Historial\t{hotkeys.show_history}")
         self.quit_action.setText(f"Salir\t{hotkeys.quit}")
         key = display_choice_key(settings.overlay.display_mode, settings.overlay.subtitle_position)
         self._display_actions[key].setChecked(True)

@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
+import time
+from typing import TYPE_CHECKING
 
 import pytest
 
-from overlay_translator.translators.cache import TranslationCache
+from overlay_translator.core.database import Database
+from overlay_translator.translators.cache import DiskCache, TranslationCache
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 def test_get_put_and_stats() -> None:
@@ -75,3 +82,81 @@ def test_thread_safe_under_contention() -> None:
         thread.join()
 
     assert cache.stats().size == 100
+
+
+# ------------------------------------------------------------ Caché en disco
+@pytest.fixture
+def db() -> Iterator[Database]:
+    database = Database(None)
+    yield database
+    database.close()
+
+
+def test_disk_cache_survives_new_memory_cache(db: Database) -> None:
+    TranslationCache(10, DiskCache(db)).put("deepl", "一", "uno")
+    fresh = TranslationCache(10, DiskCache(db))
+
+    assert fresh.persistent
+    assert fresh.get("deepl", "一") == "uno"
+    stats = fresh.stats()
+    assert (stats.hits, stats.disk_hits, stats.size) == (1, 1, 1)
+    assert fresh.get("deepl", "一") == "uno"
+    assert fresh.stats().disk_hits == 1
+    assert fresh.disk_size() == 1
+
+
+def test_disk_cache_updates_translation(db: Database) -> None:
+    disk = DiskCache(db)
+    disk.put("e", "一", "uno")
+    disk.put("e", "一", "Uno")
+
+    assert disk.get("e", "一") == "Uno"
+    assert disk.size() == 1
+    assert disk.get("otro", "一") is None
+
+
+def test_disk_cache_prunes_least_recently_used(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = iter(range(100))
+    monkeypatch.setattr(time, "time", lambda: float(next(clock)))
+    disk = DiskCache(db, max_entries=2)
+    disk.put("e", "a", "A")
+    disk.put("e", "b", "B")
+    disk.put("e", "c", "C")
+    disk.get("e", "a")
+    disk.prune()
+
+    assert disk.get("e", "b") is None
+    assert disk.get("e", "a") == "A"
+    assert disk.get("e", "c") == "C"
+
+
+def test_clear_also_clears_disk(db: Database) -> None:
+    cache = TranslationCache(10, DiskCache(db))
+    cache.put("e", "a", "A")
+    cache.clear()
+
+    assert cache.get("e", "a") is None
+    assert cache.disk_size() == 0
+
+
+def test_memory_only_cache_has_no_disk() -> None:
+    cache = TranslationCache(10)
+    assert not cache.persistent
+    assert cache.disk_size() == 0
+
+
+def test_disk_errors_behave_as_misses(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    disk = DiskCache(db)
+
+    def broken() -> object:
+        msg = "bloqueada"
+        raise sqlite3.OperationalError(msg)
+
+    monkeypatch.setattr(db, "connection", broken)
+    disk.put("e", "a", "A")
+    assert disk.get("e", "a") is None
+    assert disk.size() == 0
+    disk.clear()
+    disk.prune()

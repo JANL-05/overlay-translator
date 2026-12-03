@@ -19,11 +19,11 @@ from overlay_translator.config.settings import (
     TranslationSettings,
     TranslatorName,
 )
+from overlay_translator.core.database import Database
 from overlay_translator.core.models import Region
 from overlay_translator.translators import TranslatorUnavailableError
 from overlay_translator.ui.controller import AppController, choose_backend
-from overlay_translator.ui.hotkey_dialog import HotkeyDialog
-from overlay_translator.ui.translation_dialog import TranslationDialog
+from overlay_translator.ui.settings import SettingsDialog
 from tests.fakes import FakeOcrEngine, FakeSecretStore, FakeTranslator, ScriptedBackend
 
 if TYPE_CHECKING:
@@ -111,6 +111,7 @@ def make_controller(
     kwargs.setdefault("secrets", FakeSecretStore())
     kwargs.setdefault("ocr_factory", ocr or OcrRecorder())
     kwargs.setdefault("translator_factory", translator or TranslatorRecorder())
+    kwargs.setdefault("database", Database(None))
     return AppController(store, backend_factory=recorder, **kwargs)  # type: ignore[arg-type]
 
 
@@ -319,28 +320,120 @@ def test_ocr_failure_is_shown_in_diagnostics(
         ctrl.shutdown()
 
 
-def test_configure_hotkeys_saves_new_binding(
+def test_settings_saves_new_hotkey(
     controller: AppController, store: SettingsStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fake_exec(dialog: HotkeyDialog) -> int:
-        dialog.set_binding("select_region", "Ctrl+Shift+S")
+    def fake_exec(dialog: SettingsDialog) -> int:
+        assert dialog.current_tab() == "hotkeys"
+        dialog.hotkeys.set_binding("select_region", "Ctrl+Shift+S")
         dialog.accept()
-        return int(HotkeyDialog.DialogCode.Accepted.value)
+        return int(SettingsDialog.DialogCode.Accepted.value)
 
-    monkeypatch.setattr(HotkeyDialog, "exec", fake_exec)
-    controller.configure_hotkeys()
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
+    controller.open_settings("hotkeys")
     assert store.load().hotkeys.select_region == "Ctrl+Shift+S"
     assert "Ctrl+Shift+S" in controller.tray.select_action.text()
 
 
-def test_configure_hotkeys_cancel_keeps_settings(
+def test_settings_cancel_keeps_settings(
     controller: AppController, store: SettingsStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    before = store.load()
     monkeypatch.setattr(
-        HotkeyDialog, "exec", lambda _dialog: int(HotkeyDialog.DialogCode.Rejected.value)
+        SettingsDialog, "exec", lambda _dialog: int(SettingsDialog.DialogCode.Rejected.value)
     )
-    controller.configure_hotkeys()
-    assert store.load().hotkeys == AppSettings().hotkeys
+    controller.open_settings()
+    assert store.load() == before
+
+
+def test_style_change_keeps_pipeline_running(
+    qtbot: QtBot, controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del qtbot
+    controller.set_region(REGION)
+    capture, ocr, translation = (
+        controller.worker,
+        controller.ocr_worker,
+        controller.translation_worker,
+    )
+
+    def fake_exec(dialog: SettingsDialog) -> int:
+        dialog.appearance.size_spin.setValue(31)
+        dialog.accept()
+        return int(SettingsDialog.DialogCode.Accepted.value)
+
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
+    controller.open_settings()
+    assert controller.settings.overlay.font_size_px == 31
+    assert controller.settings.capture.region == REGION
+    assert controller.worker is capture
+    assert controller.ocr_worker is ocr
+    assert controller.translation_worker is translation
+
+
+def test_capture_change_restarts_whole_pipeline(
+    qtbot: QtBot,
+    controller: AppController,
+    recorder: BackendRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del qtbot
+    controller.set_region(REGION)
+    capture = controller.worker
+
+    def fake_exec(dialog: SettingsDialog) -> int:
+        page = dialog.performance
+        page.backend_combo.setCurrentIndex(page.backend_combo.findData("mss"))
+        dialog.accept()
+        return int(SettingsDialog.DialogCode.Accepted.value)
+
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
+    controller.open_settings("performance")
+    assert controller.worker is not capture
+    assert controller.worker is not None
+    assert recorder.requested[-1] == "mss"
+
+
+def test_ocr_change_keeps_capture(
+    qtbot: QtBot,
+    controller: AppController,
+    ocr_recorder: OcrRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del qtbot
+    controller.set_region(REGION)
+    capture, ocr = controller.worker, controller.ocr_worker
+
+    def fake_exec(dialog: SettingsDialog) -> int:
+        dialog.ocr.score_spin.setValue(0.9)
+        dialog.accept()
+        return int(SettingsDialog.DialogCode.Accepted.value)
+
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
+    controller.open_settings("ocr")
+    assert controller.worker is capture
+    assert controller.ocr_worker is not ocr
+    worker = controller.ocr_worker
+    assert worker is not None
+    assert worker.wait_ready(2.0)
+    assert ocr_recorder.requested[-1].min_score == pytest.approx(0.9)
+
+
+def test_clear_cache_from_settings(
+    controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    controller.cache.put("deepl:es", "猫", "gato")
+    assert controller.cache.disk_size() == 1
+
+    def fake_exec(dialog: SettingsDialog) -> int:
+        dialog.performance.clear_button.click()
+        assert "0" in dialog.performance.disk_label.text()
+        return int(SettingsDialog.DialogCode.Rejected.value)
+
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
+    controller.open_settings("performance")
+    assert controller.cache.disk_size() == 0
+    assert controller.cache.get("deepl:es", "猫") is None
 
 
 def test_unknown_action_is_ignored(controller: AppController) -> None:
@@ -362,6 +455,52 @@ def test_overlay_shows_translation(qtbot: QtBot, controller: AppController) -> N
     text = controller.diagnostics_text()
     assert text is not None
     assert "Traducción Fake" in text
+
+
+def test_translations_go_to_history_window(qtbot: QtBot, controller: AppController) -> None:
+    controller.handle_action("show_history")
+    window = controller.history_window
+    assert window is not None
+    assert window.isVisible()
+    controller.set_region(REGION)
+    qtbot.waitUntil(lambda: controller.history.count() > 0, timeout=3000)
+    qtbot.waitUntil(lambda: window.model.rowCount() > 0, timeout=3000)
+    entry = window.model.entries[-1]
+    assert entry.translation.startswith("[es] ")
+    assert entry.engine == "Fake"
+
+
+def test_history_window_is_reused(controller: AppController) -> None:
+    controller.show_history()
+    first = controller.history_window
+    controller.tray.history_action.trigger()
+    assert controller.history_window is first
+
+
+def test_unusable_database_falls_back_to_memory(
+    qtbot: QtBot,
+    tmp_path: Path,
+    store: SettingsStore,
+    recorder: BackendRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del qtbot
+    blocker = tmp_path / "archivo"
+    blocker.write_text("no es una carpeta")
+    monkeypatch.setattr(
+        "overlay_translator.ui.controller.default_database_path",
+        lambda: blocker / "data.sqlite3",
+    )
+    notices: list[str] = []
+    ctrl = make_controller(store, recorder, database=None)
+    monkeypatch.setattr(ctrl.tray, "notify", lambda title, _message: notices.append(title))
+    try:
+        ctrl.start()
+        assert "El historial no se guardará" in notices
+        ctrl.cache.put("k", "猫", "gato")
+        assert ctrl.cache.disk_size() == 1
+    finally:
+        ctrl.shutdown()
 
 
 def test_translator_choice_restarts_only_translation(
@@ -428,7 +567,7 @@ def test_translation_failure_is_notified_once(
         ctrl.shutdown()
 
 
-def test_configure_translation_saves_settings_and_keys(
+def test_settings_saves_translation_and_keys(
     qtbot: QtBot,
     store: SettingsStore,
     recorder: BackendRecorder,
@@ -439,17 +578,19 @@ def test_configure_translation_saves_settings_and_keys(
     secrets = FakeSecretStore({SecretName.GOOGLE: "vieja"})
     ctrl = make_controller(store, recorder, translator=translator_recorder, secrets=secrets)
 
-    def fake_exec(dialog: TranslationDialog) -> int:
-        dialog.target_combo.setCurrentIndex(dialog.target_combo.findData("en"))
-        dialog.secret_field(SecretName.DEEPL).setText(" nueva:fx ")
-        dialog.clear_secret(SecretName.GOOGLE)
+    def fake_exec(dialog: SettingsDialog) -> int:
+        assert dialog.current_tab() == "translation"
+        page = dialog.translation
+        page.target_combo.setCurrentIndex(page.target_combo.findData("en"))
+        page.secret_field(SecretName.DEEPL).setText(" nueva:fx ")
+        page.clear_secret(SecretName.GOOGLE)
         dialog.accept()
-        return int(TranslationDialog.DialogCode.Accepted.value)
+        return int(SettingsDialog.DialogCode.Accepted.value)
 
-    monkeypatch.setattr(TranslationDialog, "exec", fake_exec)
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
     try:
         ctrl.set_region(REGION)
-        ctrl.configure_translation()
+        ctrl.tray.translation_settings_action.trigger()
         assert store.load().translation.target_language == "en"
         assert secrets.values == {SecretName.DEEPL: "nueva:fx"}
         assert ctrl.translation_worker is not None
@@ -469,27 +610,17 @@ def test_new_key_alone_restarts_translation(
     secrets = FakeSecretStore()
     ctrl = make_controller(store, recorder, secrets=secrets)
 
-    def fake_exec(dialog: TranslationDialog) -> int:
-        dialog.secret_field(SecretName.DEEPL).setText("k:fx")
+    def fake_exec(dialog: SettingsDialog) -> int:
+        dialog.translation.secret_field(SecretName.DEEPL).setText("k:fx")
         dialog.accept()
-        return int(TranslationDialog.DialogCode.Accepted.value)
+        return int(SettingsDialog.DialogCode.Accepted.value)
 
-    monkeypatch.setattr(TranslationDialog, "exec", fake_exec)
+    monkeypatch.setattr(SettingsDialog, "exec", fake_exec)
     try:
         ctrl.set_region(REGION)
         before = ctrl.translation_worker
-        ctrl.configure_translation()
+        ctrl.open_settings("translation")
         assert ctrl.translation_worker is not before
         assert secrets.values[SecretName.DEEPL] == "k:fx"
     finally:
         ctrl.shutdown()
-
-
-def test_configure_translation_cancel_changes_nothing(
-    controller: AppController, store: SettingsStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        TranslationDialog, "exec", lambda _dialog: int(TranslationDialog.DialogCode.Rejected.value)
-    )
-    controller.configure_translation()
-    assert store.load().translation == AppSettings().translation

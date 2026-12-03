@@ -60,11 +60,12 @@ sequenceDiagram
         C->>O: cola (último frame)
         O->>O: preprocesar + OCR
         O->>T: textos reconocidos
-        T->>T: buscar en caché
+        T->>T: buscar en caché (memoria, luego SQLite)
         T->>UI: japonés + lo que ya estaba en caché
         opt faltan textos y no hay una lectura más nueva
             T->>T: traducir los que faltan (una petición)
-            T->>UI: señal con traducciones
+            T->>T: guardar en caché e historial (SQLite)
+            T->>UI: señal con traducciones y frases nuevas
         end
         UI->>UI: repintar overlay
     end
@@ -81,6 +82,28 @@ sequenceDiagram
 | Traducción | < 1 ms (caché) · ≤ 200 ms (local) · nube variable |
 | Render del overlay | ≤ 5 ms |
 | **Total con motores locales** | **≤ 300 ms** |
+
+## Persistencia
+
+Una base SQLite local (`%LOCALAPPDATA%\overlay-translator\data.sqlite3`) guarda dos tablas:
+
+| Tabla | Contenido | Límite |
+|---|---|---|
+| `translations` | Caché de traducciones por motor e idioma | 200 000 entradas, se descartan las menos usadas |
+| `history` | Frases traducidas con hora y motor | 50 000 frases, se descartan las más antiguas |
+
+Escribe solo el hilo de traducción, cada hilo con su propia conexión y en modo WAL: leer el historial desde la interfaz nunca bloquea una traducción. La caché en memoria va delante de la de disco, así que un texto frecuente no toca SQLite.
+
+## Ajustes
+
+`SettingsDialog` reúne cinco pestañas que solo leen y escriben controles. Al aceptar, la ventana valida un `AppSettings` completo y el controlador compara sección por sección:
+
+| Cambia | Se reinicia |
+|---|---|
+| `overlay`, `hotkeys` | Nada (se repinta y se vuelven a registrar los atajos) |
+| `translation` o una clave | Hilo de traducción |
+| `ocr` | Hilos de OCR y traducción |
+| `capture` | Todo el pipeline |
 
 ## Decisiones
 

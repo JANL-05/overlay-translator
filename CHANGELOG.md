@@ -6,6 +6,29 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- **Historial de diálogos** en una ventana aparte (bandeja → **Historial** o `Ctrl+Alt+H`): búsqueda sin distinguir mayúsculas (también con tildes: «Héroe» = «héroe»), copiar al portapapeles (`Ctrl+C`), exportar a `.txt`, borrar con confirmación y opción «Siempre encima». Se guarda entre sesiones (50 000 frases como máximo) y no se repiten frases que siguen en pantalla.
+- **Caché de traducciones persistente**: además de la caché en memoria, las traducciones se guardan en disco (hasta 200 000, se descartan las menos usadas). Un diálogo ya visto se muestra traducido al instante también tras reiniciar, sin gastar cuota.
+- Base de datos SQLite local en `%LOCALAPPDATA%\overlay-translator\data.sqlite3` (modo WAL). Si no se puede abrir, la aplicación sigue con una base en memoria y lo avisa.
+- **Ventana de ajustes** (bandeja → **Ajustes…**) con cinco pestañas que se validan juntas al aceptar:
+  - **Visualización**: modo, fuente, tamaño y tamaño mínimo, colores, opacidad del fondo, márgenes, esquinas y vista previa en vivo.
+  - **Traducción**: motor, idioma, contexto, claves de API y servidor LLM.
+  - **OCR**: motor, dispositivo, confianza mínima, furigana y preprocesamiento.
+  - **Atajos**: los cuatro atajos globales, con restablecer valores por defecto.
+  - **Rendimiento**: método de captura, fps, espera de estabilización, hilos de OCR y NLLB, tamaño de la caché, tiempo máximo por petición y botón para borrar la caché.
+- Atajo `Ctrl+Alt+H` para mostrar el historial (`hotkeys.show_history`).
+- ADR-0006.
+
+### Changed
+
+- Al aceptar los ajustes solo se reinicia la etapa del pipeline que cambia: un cambio de estilo no detiene nada, uno de traducción no corta la captura ni el OCR.
+- **Configurar traducción…** abre la pestaña Traducción de la nueva ventana.
+
+### Removed
+
+- Diálogos sueltos **Configurar atajos…** y **Configurar traducción…**, sustituidos por la ventana de ajustes.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

@@ -93,15 +93,19 @@ class HotkeySettings(_Section):
 
     select_region: str = "Ctrl+Alt+R"
     toggle_overlay: str = "Ctrl+Alt+T"
+    show_history: str = "Ctrl+Alt+H"
     quit: str = "Ctrl+Alt+Q"
 
-    _normalize = field_validator("select_region", "toggle_overlay", "quit")(_validate_hotkey)
+    _normalize = field_validator("select_region", "toggle_overlay", "show_history", "quit")(
+        _validate_hotkey
+    )
 
     def as_actions(self) -> dict[str, str]:
         """Devuelve ``{acción: atajo}``."""
         return {
             "select_region": self.select_region,
             "toggle_overlay": self.toggle_overlay,
+            "show_history": self.show_history,
             "quit": self.quit,
         }
 
