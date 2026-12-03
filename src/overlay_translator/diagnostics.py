@@ -129,8 +129,18 @@ def _check_qt() -> str:
     if icon.isNull():
         msg = "no se pudo dibujar el icono"
         raise RuntimeError(msg)
+    # La ventana principal y el canal de activación (QtNetwork) también tienen que
+    # estar en el paquete: se crean aquí para que una omisión falle en el CI.
+    from overlay_translator.config.settings import AppSettings  # noqa: PLC0415
+    from overlay_translator.ui.activation import ActivationServer  # noqa: PLC0415
+    from overlay_translator.ui.main_window import MainWindow  # noqa: PLC0415
+
+    window = MainWindow(AppSettings())
+    window.deleteLater()
+    ActivationServer(name="overlay-translator-smoke-test").deleteLater()
     return (
-        f"PySide6 {pyside_version}, plataforma {QApplication.platformName()} ({type(app).__name__})"
+        f"PySide6 {pyside_version}, plataforma {QApplication.platformName()} "
+        f"({type(app).__name__}), ventana principal y QtNetwork listos"
     )
 
 

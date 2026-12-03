@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Final
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from overlay_translator.config.secrets import KeyringSecretStore, SecretName, SecretStoreError
 from overlay_translator.config.settings import TranslatorName, default_models_dir
@@ -46,8 +46,10 @@ from overlay_translator.ocr import OcrResult, OcrWorker, create_ocr_engine
 from overlay_translator.translators import TranslationCache, create_translator
 from overlay_translator.translators.cache import DiskCache
 from overlay_translator.translators.worker import TranslatedResult, TranslationWorker
+from overlay_translator.ui.capture_exclusion import CaptureExclusionFilter
 from overlay_translator.ui.history_window import HistoryWindow
 from overlay_translator.ui.hotkeys import GlobalHotkeyManager
+from overlay_translator.ui.main_window import MainWindow
 from overlay_translator.ui.overlay_window import OverlayBlock, OverlayWindow, screen_mapper_from_qt
 from overlay_translator.ui.region_selector import RegionSelector
 from overlay_translator.ui.settings import ACTION_LABELS, SettingsDialog
@@ -163,7 +165,17 @@ class AppController(QObject):
         self.hotkeys = GlobalHotkeyManager(self)
         self.hotkeys.activated.connect(self.handle_action)
         self.tray = TrayMenu(self._settings, self)
-        self._connect_tray()
+        self.main_window = MainWindow(self._settings)
+        self._connect_controls(self.tray)
+        self._connect_controls(self.main_window)
+        self.tray.show_window_requested.connect(self.show_main_window)
+        self.main_window.hidden_to_tray.connect(self._on_hidden_to_tray)
+        self._tray_hint_shown = False
+        # Ninguna ventana propia debe aparecer en la captura que lee el OCR.
+        self._capture_exclusion = CaptureExclusionFilter(parent=self)
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._capture_exclusion)
 
         self._diagnostics_timer = QTimer(self)
         self._diagnostics_timer.setInterval(DIAGNOSTICS_INTERVAL_MS)
@@ -221,14 +233,21 @@ class AppController(QObject):
         """Último resultado mostrado, con sus traducciones."""
         return self._last_result
 
-    def start(self) -> None:
-        """Muestra la bandeja, registra los atajos y reanuda la última región."""
+    def start(self, *, show_window: bool = True) -> None:
+        """Muestra la bandeja (y la ventana principal), registra los atajos y reanuda la región.
+
+        Con ``show_window=False`` (arranque con Windows) solo aparece el icono de la
+        bandeja, para no abrir una ventana cada vez que se enciende el equipo.
+        """
         self.tray.show()
+        if show_window:
+            self.main_window.present()
         self._register_hotkeys()
         region = self._settings.capture.region
+        self.main_window.set_region(region)
         if region is not None:
             self._start_capture(region)
-        else:
+        elif not show_window:
             self.tray.notify(
                 "overlay-translator",
                 f"Pulsa {self._settings.hotkeys.select_region} para elegir la zona a traducir.",
@@ -268,6 +287,10 @@ class AppController(QObject):
         self._stop_pipeline()
         self.hotkeys.close()
         self.tray.hide()
+        self.main_window.close_for_quit()
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self._capture_exclusion)
         self.overlay.close()
         if self._history_window is not None:
             self._history_window.close()
@@ -279,6 +302,9 @@ class AppController(QObject):
         """Ejecuta una acción por nombre (la usan atajos y menú)."""
         match action:
             case "select_region":
+                # La ventana principal se aparta para que se vea el juego al elegir la zona.
+                if self.main_window.isVisible() and not self.main_window.isMinimized():
+                    self.main_window.showMinimized()
                 self.selector.start()
             case "toggle_overlay":
                 self.set_overlay_visible(visible=not self.overlay.enabled)
@@ -293,6 +319,7 @@ class AppController(QObject):
         """Muestra u oculta el overlay y sincroniza la bandeja."""
         self.overlay.set_enabled(visible)
         self.tray.set_overlay_visible(visible)
+        self.main_window.set_overlay_visible(visible)
 
     def set_display_choice(self, key: str) -> None:
         """Cambia entre subtítulo debajo/encima y sobre el texto original."""
@@ -358,6 +385,10 @@ class AppController(QObject):
         self._cache.resize(translation.cache_size)
         if self._ocr_results is not None:
             self._restart_translation(self._ocr_results)
+
+    def show_main_window(self) -> None:
+        """Muestra la ventana principal al frente."""
+        self.main_window.present()
 
     def show_history(self) -> None:
         """Abre (o trae al frente) la ventana del historial."""
@@ -450,24 +481,37 @@ class AppController(QObject):
         """Fija la región de captura, la guarda y (re)inicia la captura."""
         capture = self._settings.capture.model_copy(update={"region": region})
         self._update_settings(self._settings.model_copy(update={"capture": capture}))
+        self.main_window.set_region(region)
         self._start_capture(region)
 
     # -------------------------------------------------------------- Internos
-    def _connect_tray(self) -> None:
-        self.tray.select_region_requested.connect(lambda: self.handle_action("select_region"))
-        self.tray.toggle_overlay_requested.connect(lambda: self.handle_action("toggle_overlay"))
-        self.tray.display_choice_selected.connect(self.set_display_choice)
-        self.tray.settings_requested.connect(self.open_settings)
-        self.tray.history_requested.connect(self.show_history)
-        self.tray.diagnostics_toggled.connect(lambda on: self.set_diagnostics(enabled=bool(on)))
-        self.tray.ocr_choice_selected.connect(self.set_ocr_choice)
-        self.tray.furigana_toggled.connect(lambda on: self.set_furigana_filter(enabled=bool(on)))
-        self.tray.match_colors_toggled.connect(
+    def _connect_controls(self, controls: TrayMenu | MainWindow) -> None:
+        """Conecta la bandeja o la ventana principal: emiten las mismas señales."""
+        controls.select_region_requested.connect(lambda: self.handle_action("select_region"))
+        controls.toggle_overlay_requested.connect(lambda: self.handle_action("toggle_overlay"))
+        controls.display_choice_selected.connect(self.set_display_choice)
+        controls.settings_requested.connect(self.open_settings)
+        controls.history_requested.connect(self.show_history)
+        controls.diagnostics_toggled.connect(lambda on: self.set_diagnostics(enabled=bool(on)))
+        controls.ocr_choice_selected.connect(self.set_ocr_choice)
+        controls.furigana_toggled.connect(lambda on: self.set_furigana_filter(enabled=bool(on)))
+        controls.match_colors_toggled.connect(
             lambda on: self.set_match_text_colors(enabled=bool(on))
         )
-        self.tray.translator_selected.connect(self.set_translator)
-        self.tray.update_requested.connect(self.open_update_page)
-        self.tray.quit_requested.connect(self.request_quit)
+        controls.translator_selected.connect(self.set_translator)
+        controls.update_requested.connect(self.open_update_page)
+        controls.quit_requested.connect(self.request_quit)
+
+    def _on_hidden_to_tray(self) -> None:
+        if self._tray_hint_shown:
+            return
+        self._tray_hint_shown = True
+        self.tray.notify(
+            "Overlay Translator sigue activo",
+            "La traducción continúa. Abre la ventana desde el icono 訳 de la bandeja; "
+            "para cerrar del todo, usa Salir.",
+            icon=QSystemTrayIcon.MessageIcon.Information,
+        )
 
     def _open_database(self) -> Database:
         path = default_database_path()
@@ -488,6 +532,7 @@ class AppController(QObject):
         self._settings = settings
         self.overlay.set_settings(settings.overlay)
         self.tray.apply_settings(settings)
+        self.main_window.apply_settings(settings)
         self._save()
 
     def _on_update_checked(self, result: object) -> None:
@@ -503,6 +548,7 @@ class AppController(QObject):
         self._available_update = release
         logger.info("Hay una versión nueva: %s", release.label)
         self.tray.show_update(release.label)
+        self.main_window.show_update(release.label)
         self.tray.notify(
             f"Versión {release.label} disponible",
             "Pulsa aquí para abrir la página de descarga.",

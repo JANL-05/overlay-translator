@@ -86,6 +86,12 @@ def test_gui_defaults_to_user_settings() -> None:
     assert gui.options == [GuiOptions()]
 
 
+def test_minimized_flag_reaches_gui() -> None:
+    gui = FakeGui()
+    main(["--minimized"], run_gui=gui)
+    assert gui.options == [GuiOptions(minimized=True)]
+
+
 def test_invalid_capture_backend_is_rejected() -> None:
     with pytest.raises(SystemExit) as exc_info:
         main(["--capture-backend", "opengl"], run_gui=FakeGui())

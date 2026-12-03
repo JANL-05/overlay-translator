@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** `v1.0.0`, primera versión estable. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** `v1.1.0`. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos, la ventana principal, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -75,9 +75,21 @@ Para actualizar no hace falta desinstalar: el instalador cierra la aplicación s
 
 ## Uso
 
-Abre **Overlay Translator** desde el menú Inicio (o, desde el código fuente, `uv run overlay-translator`).
+Abre **Overlay Translator** desde el menú Inicio (o, desde el código fuente, `uv run overlay-translator`). Se abre la **ventana principal**, con todas las opciones:
 
-La aplicación vive en la **bandeja del sistema** (icono 訳). Desde ella o con los atajos globales:
+- estado y región que se está traduciendo;
+- **Seleccionar región** (la ventana se minimiza para que veas el juego) y **Mostrar overlay**;
+- modo de visualización, motor OCR y motor de traducción;
+- furigana, colores del texto original y diagnóstico;
+- **Historial**, **Ajustes…**, el aviso de nueva versión y **Salir**.
+
+Al cerrar la ventana con la X, la aplicación **sigue funcionando en la bandeja del sistema** (icono 訳): un clic en el icono vuelve a abrirla, y su menú tiene las mismas opciones. Para cerrarla del todo, usa **Salir**. Si abres la aplicación cuando ya está en marcha, aparece la ventana existente.
+
+La ventana principal, los ajustes, los avisos y el menú de la bandeja **no aparecen en las capturas** (`WDA_EXCLUDEFROMCAPTURE`): aunque queden encima de la región, el OCR lee el juego que hay detrás y nunca traduce la propia interfaz. Por lo mismo, tampoco salen en las capturas de pantalla de Windows (Recortes, Xbox Game Bar).
+
+Con la opción *Iniciar con Windows* del instalador, la aplicación arranca solo en la bandeja (`--minimized`), sin abrir la ventana.
+
+Atajos globales:
 
 | Acción | Atajo por defecto |
 |---|---|
@@ -234,6 +246,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.5.0` | Módulo 4: traducción asíncrona con caché | ✅ |
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
+| `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
 
 ## Licencia
 

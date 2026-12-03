@@ -6,6 +6,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
+### Added
+
+- **Ventana principal** al abrir la aplicación, con todas las opciones del menú de la bandeja: estado y región, seleccionar región, mostrar overlay, modo de visualización, motor OCR, traducción, furigana, colores, diagnóstico, historial, ajustes, aviso de nueva versión y salir. Bandeja y ventana se mantienen sincronizadas.
+- Cerrar la ventana la deja en la bandeja (con un aviso la primera vez); **Salir** cierra la aplicación.
+- Abrir la aplicación cuando ya está en marcha muestra la ventana existente en lugar de un aviso.
+- `--minimized`: arranca solo en la bandeja. El acceso directo de *Iniciar con Windows* lo usa.
+- ADR-0008.
+
+### Changed
+
+- **Todas las ventanas de la aplicación quedan fuera de la captura** (ventana principal, ajustes, avisos, menú de la bandeja), no solo el overlay y el historial: el OCR nunca lee ni traduce la propia interfaz.
+- Un clic en el icono de la bandeja abre la ventana principal (antes empezaba a seleccionar la región; eso sigue en el botón y en `Ctrl+Alt+R`).
+- Al pulsar **Seleccionar región**, la ventana principal se minimiza para dejar ver el juego.
+
 ## [1.0.0] - 2026-12-03
 
 ### Added
@@ -138,7 +154,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/JANL-05/overlay-translator/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JANL-05/overlay-translator/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/JANL-05/overlay-translator/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/JANL-05/overlay-translator/compare/v0.4.0...v0.5.0
