@@ -6,11 +6,14 @@ prueba sin Qt y la ventana del overlay solo pinta lo que aquí se decide.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
 from overlay_translator.config.settings import SubtitlePosition
 from overlay_translator.ui.geometry import Rect
+
+if TYPE_CHECKING:
+    from overlay_translator.ocr.base import TextColors
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,6 +26,8 @@ INLINE_GAP_PX: Final = 2
 """Separación mínima entre dos bloques sobre el texto original."""
 INLINE_MAX_WIDTH_RATIO: Final = 0.5
 """Fracción del ancho de pantalla hasta la que puede ensancharse un bloque."""
+INLINE_PADDING_RATIO: Final = 8
+"""En el modo sobre el texto, el margen interior es como mucho 1/8 del alto original."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,8 +37,12 @@ class BlockLayout:
     text: str
     rect: Rect
     font_px: int
+    padding: int = 0
+    """Margen interior entre el fondo y el texto."""
     anchor: Rect | None = None
     """Texto original que tapa el bloque (solo en el modo sobre el texto)."""
+    colors: TextColors | None = None
+    """Colores del original; ``None`` para usar los de la configuración."""
 
 
 def layout_subtitle(
@@ -66,7 +75,7 @@ def layout_subtitle(
         y = above if fits_above else below if fits_below else region.y
 
     rect = Rect(region.x, y, width, height).clamped_into(screen)
-    return BlockLayout(text=text, rect=rect, font_px=font_px)
+    return BlockLayout(text=text, rect=rect, font_px=font_px, padding=padding)
 
 
 def layout_inline(
@@ -78,6 +87,7 @@ def layout_inline(
     font_px: int,
     min_font_px: int,
     padding: int,
+    colors: TextColors | None = None,
 ) -> BlockLayout:
     """Bloque que tapa el texto original en ``anchor``.
 
@@ -89,7 +99,11 @@ def layout_inline(
     2. Ensanchando el bloque hasta lo que ocupe el texto en una línea (como mucho
        la mitad de la pantalla), de nuevo desde la fuente preferida.
     3. Con el ancho máximo y la fuente mínima, creciendo hacia abajo.
+
+    El margen interior se limita a una fracción del alto original: un margen fijo
+    de 10 px dentro de una caja de 30 px dejaría la letra diminuta.
     """
+    padding = min(padding, max(anchor.height // INLINE_PADDING_RATIO, 1))
     preferred = max(font_px, min_font_px)
     sizes = range(preferred, min_font_px - 1, -1)
     wide_limit = max(anchor.width, int(screen.width * INLINE_MAX_WIDTH_RATIO))
@@ -103,19 +117,33 @@ def layout_inline(
             width = width_for(size)
             _, text_height = measure(text, size, max(width - 2 * padding, 1))
             if text_height + 2 * padding <= anchor.height:
-                return _inline_block(text, anchor, screen, width, anchor.height, size)
+                rect = Rect(anchor.x, anchor.y, width, anchor.height)
+                return _inline_block(text, anchor, screen, rect, (size, padding), colors)
 
     width = fitted_width(min_font_px)
     _, text_height = measure(text, min_font_px, max(width - 2 * padding, 1))
     height = max(anchor.height, text_height + 2 * padding)
-    return _inline_block(text, anchor, screen, width, height, min_font_px)
+    rect = Rect(anchor.x, anchor.y, width, height)
+    return _inline_block(text, anchor, screen, rect, (min_font_px, padding), colors)
 
 
 def _inline_block(  # noqa: PLR0917 - constructor interno
-    text: str, anchor: Rect, screen: Rect, width: int, height: int, font_px: int
+    text: str,
+    anchor: Rect,
+    screen: Rect,
+    rect: Rect,
+    font: tuple[int, int],
+    colors: TextColors | None,
 ) -> BlockLayout:
-    rect = Rect(anchor.x, anchor.y, width, height).clamped_into(screen)
-    return BlockLayout(text=text, rect=rect, font_px=font_px, anchor=anchor)
+    font_px, padding = font
+    return BlockLayout(
+        text=text,
+        rect=rect.clamped_into(screen),
+        font_px=font_px,
+        padding=padding,
+        anchor=anchor,
+        colors=colors,
+    )
 
 
 def _intersects(a: Rect, b: Rect, gap: int) -> bool:
@@ -158,12 +186,7 @@ def separate_blocks(
             rect = Rect(
                 rect.x, max(placed[i].rect.bottom for i in hits) + gap, rect.width, rect.height
             )
-        placed[index] = BlockLayout(
-            text=current.text,
-            rect=rect.clamped_into(screen),
-            font_px=current.font_px,
-            anchor=current.anchor,
-        )
+        placed[index] = replace(current, rect=rect.clamped_into(screen))
     return tuple(placed[i] for i in range(len(layouts)))
 
 
@@ -180,6 +203,6 @@ def _lift(
         others = (other.rect for j, other in placed.items() if j not in hits)
         if any(_intersects(rect, other, gap) for other in others):
             return False
-        moved[i] = BlockLayout(block.text, rect, block.font_px, block.anchor)
+        moved[i] = replace(block, rect=rect)
     placed.update(moved)
     return True

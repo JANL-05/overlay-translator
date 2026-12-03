@@ -34,6 +34,17 @@ SAME_ROW_GAP_RATIO: Final = 1.0
 """Hueco máximo entre fragmentos de una misma fila, relativo a su altura."""
 SIZE_SIMILARITY: Final = 1.5
 """Líneas con grosores más distintos que esto no se agrupan (título vs. cuerpo)."""
+LABEL_MAX_CHARS: Final = 8
+"""Longitud máxima de una etiqueta suelta, como el nombre de quien habla."""
+LABEL_MAX_LENGTH_RATIO: Final = 0.5
+"""Una etiqueta ocupa menos de la mitad que la línea que la sigue."""
+
+_OPENING_QUOTES: Final = frozenset("「『（(【〈《“\"'")
+"""Un texto que empieza así abre una frase nueva (diálogo, cita o aparte)."""
+_SENTENCE_MARKS: Final = frozenset("、。，．！？!?…「」『』")
+"""Puntuación propia de una frase; un nombre no la lleva."""
+_LABEL_ENDINGS: Final = ("：", ":")
+_LABEL_BRACKETS: Final = (("【", "】"), ("[", "]"), ("〔", "〕"))
 
 _CJK_CLASS = (
     r"　-〿"  # puntuación CJK
@@ -112,6 +123,48 @@ def _similar_size(a: TextLine, b: TextLine) -> bool:
     return big <= small * SIZE_SIMILARITY
 
 
+def _length(line: TextLine) -> int:
+    """Longitud en el sentido de lectura: ancho en horizontal, alto en vertical."""
+    return line.box.height if line.orientation is TextOrientation.VERTICAL else line.box.width
+
+
+def _is_label(line: TextLine) -> bool:
+    """Texto con forma de etiqueta por sí solo: ``【村長】``, ``村長：``."""
+    text = line.text.strip()
+    if text.endswith(_LABEL_ENDINGS):
+        return True
+    return any(text.startswith(o) and text.endswith(c) for o, c in _LABEL_BRACKETS)
+
+
+def _starts_new_text(first: TextLine, second: TextLine) -> bool:
+    """¿``second`` (que se lee después de ``first``) empieza un texto distinto?
+
+    Pensado para novelas visuales, donde el nombre de quien habla va justo encima
+    del diálogo con el mismo tamaño de letra:
+
+    - Si ``second`` abre comillas (「, 『, （…), es una frase nueva.
+    - Si ``first`` es una etiqueta (``【村長】``, ``村長：``), va aparte.
+    - Si ``first`` es corta, sin puntuación de frase y mide menos de la mitad que
+      ``second``, es un nombre o un título: en un párrafo que salta de línea, las
+      líneas anteriores van llenas.
+    """
+    text = first.text.strip()
+    if second.text.lstrip()[:1] in _OPENING_QUOTES or _is_label(first):
+        return True
+    return (
+        len(text) <= LABEL_MAX_CHARS
+        and not _SENTENCE_MARKS.intersection(text)
+        and _length(first) < _length(second) * LABEL_MAX_LENGTH_RATIO
+    )
+
+
+def _reading_order(a: TextLine, b: TextLine) -> tuple[TextLine, TextLine]:
+    """Las dos líneas apiladas en el orden en que se leen."""
+    if a.orientation is TextOrientation.VERTICAL:
+        return (a, b) if a.box.left > b.box.left else (b, a)
+    return (a, b) if a.box.top < b.box.top else (b, a)
+
+
 def _belongs_together(a: TextLine, b: TextLine) -> bool:
     if a.orientation is not b.orientation or not _similar_size(a, b):
         return False
@@ -127,14 +180,22 @@ def _belongs_together(a: TextLine, b: TextLine) -> bool:
             _overlap(ab.left, ab.right, bb.left, bb.right) > 0
             or abs(ab.left - bb.left) <= thick * 2
         )
-        return aligned and 0 <= stacked_gap <= thick * LINE_GAP_RATIO
+        return (
+            aligned
+            and 0 <= stacked_gap <= thick * LINE_GAP_RATIO
+            and not _starts_new_text(*_reading_order(a, b))
+        )
     same_column = _overlap(ab.left, ab.right, bb.left, bb.right) >= thick * 0.5
     column_gap = max(ab.top, bb.top) - min(ab.bottom, bb.bottom)
     if same_column:
         return column_gap <= thick * SAME_ROW_GAP_RATIO
     side_gap = max(ab.left, bb.left) - min(ab.right, bb.right)
     aligned = _overlap(ab.top, ab.bottom, bb.top, bb.bottom) > 0
-    return aligned and 0 <= side_gap <= thick * LINE_GAP_RATIO
+    return (
+        aligned
+        and 0 <= side_gap <= thick * LINE_GAP_RATIO
+        and not _starts_new_text(*_reading_order(a, b))
+    )
 
 
 def _components(lines: Sequence[TextLine]) -> list[list[TextLine]]:

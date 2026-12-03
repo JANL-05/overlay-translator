@@ -24,7 +24,12 @@ El idioma principal es el japonés, con cuatro tipos de texto: diálogos horizon
    - Filtro de furigana: una línea solo en kana, mucho más fina que la línea base (≤ 0,7) y pegada encima (horizontal) o a la derecha (vertical).
    - Agrupación en bloques con union-find y orden de lectura por bandas, estable ante cambios de un píxel.
    - Columnas verticales leídas de derecha a izquierda.
-8. **Publicar solo cuando cambia el texto.** El `OcrWorker` compara región y texto con el último resultado, de modo que la traducción del módulo 4 no se repite con cada frame.
+8. **Nombre de quien habla separado del diálogo.** En las novelas visuales el nombre va justo encima del texto con la misma letra, así que la proximidad no basta para separarlos. Dos líneas apiladas no se unen si:
+   - la segunda abre comillas (「, 『, （, 【…), porque empieza una frase nueva;
+   - la primera es una etiqueta (`【村長】`, `村長：`);
+   - la primera es corta (8 caracteres como mucho), sin puntuación de frase y mide menos de la mitad que la segunda. En un párrafo que salta de línea, las líneas anteriores van llenas; solo la última puede ser corta.
+9. **Colores del original estimados de la captura.** El fondo es la mediana del borde de la caja (ampliada 3 px). La letra, el grupo (k-medias, k=2) de píxeles alejados del fondo que menos toca el fondo: así, con letra contorneada se toma el relleno y no el contorno. Si el contraste WCAG queda por debajo de 2, se usan los colores configurados. Cuesta entre 2 y 10 ms por bloque.
+10. **Publicar solo cuando cambia el texto.** El `OcrWorker` compara región y texto con el último resultado, de modo que la traducción del módulo 4 no se repite con cada frame.
 
 ## Consecuencias
 

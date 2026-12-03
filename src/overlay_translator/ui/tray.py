@@ -95,6 +95,7 @@ class TrayMenu(QObject):
     diagnostics_toggled = Signal(bool)
     ocr_choice_selected = Signal(str)
     furigana_toggled = Signal(bool)
+    match_colors_toggled = Signal(bool)
     quit_requested = Signal()
 
     def __init__(self, settings: AppSettings, parent: QObject | None = None) -> None:
@@ -147,6 +148,12 @@ class TrayMenu(QObject):
         self._display_group.triggered.connect(
             lambda action: self.display_choice_selected.emit(str(action.data()))
         )
+        display_menu.addSeparator()
+        self.match_colors_action = QAction("Copiar colores del texto original", self.menu)
+        self.match_colors_action.setCheckable(True)
+        self.match_colors_action.setToolTip("Solo en el modo sobre el texto original")
+        self.match_colors_action.toggled.connect(self.match_colors_toggled)
+        display_menu.addAction(self.match_colors_action)
         return display_menu
 
     def _build_ocr_menu(self) -> None:
@@ -180,6 +187,7 @@ class TrayMenu(QObject):
         self.diagnostics_action.blockSignals(True)
         self.diagnostics_action.setChecked(settings.overlay.show_diagnostics)
         self.diagnostics_action.blockSignals(False)
+        _set_checked_silently(self.match_colors_action, settings.overlay.match_text_colors)
 
     def set_overlay_visible(self, visible: bool) -> None:
         """Sincroniza la casilla con el estado real del overlay."""

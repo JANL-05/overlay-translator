@@ -189,6 +189,12 @@ class AppController(QObject):
         self._update_settings(self._settings.model_copy(update={"overlay": overlay}))
         self._render()
 
+    def set_match_text_colors(self, *, enabled: bool) -> None:
+        """Copia (o no) los colores del texto original en el modo sobre el texto."""
+        overlay = self._settings.overlay.model_copy(update={"match_text_colors": enabled})
+        self._update_settings(self._settings.model_copy(update={"overlay": overlay}))
+        self._render()
+
     def set_ocr_choice(self, key: str) -> None:
         """Cambia el motor/modelo OCR y reinicia solo el hilo de OCR."""
         for choice_key, _label, engine, model in OCR_CHOICES:
@@ -245,6 +251,9 @@ class AppController(QObject):
         self.tray.diagnostics_toggled.connect(lambda on: self.set_diagnostics(enabled=bool(on)))
         self.tray.ocr_choice_selected.connect(self.set_ocr_choice)
         self.tray.furigana_toggled.connect(lambda on: self.set_furigana_filter(enabled=bool(on)))
+        self.tray.match_colors_toggled.connect(
+            lambda on: self.set_match_text_colors(enabled=bool(on))
+        )
         self.tray.quit_requested.connect(self.request_quit)
 
     def _register_hotkeys(self) -> None:
@@ -357,7 +366,8 @@ class AppController(QObject):
         result = self._last_result
         if result is not None:
             blocks.extend(
-                OverlayBlock(text=block.text, anchor=block.box) for block in result.blocks
+                OverlayBlock(text=block.text, anchor=block.box, colors=block.colors)
+                for block in result.blocks
             )
         capture = self._capture
         text = self.diagnostics_text()

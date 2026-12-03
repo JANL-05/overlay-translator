@@ -9,6 +9,7 @@ from PySide6.QtGui import QGuiApplication
 
 from overlay_translator.config.settings import DisplayMode, OverlaySettings, SubtitlePosition
 from overlay_translator.core.models import Region
+from overlay_translator.ocr.base import TextColors
 from overlay_translator.ui.overlay_window import OverlayBlock, OverlayWindow, screen_mapper_from_qt
 
 if TYPE_CHECKING:
@@ -96,3 +97,24 @@ def test_paint_does_not_fail(qtbot: QtBot) -> None:
 def test_mapper_from_qt_has_screens(qtbot: QtBot) -> None:
     del qtbot
     assert len(screen_mapper_from_qt().screens) == len(QGuiApplication.screens())
+
+
+YELLOW_ON_NAVY = TextColors(foreground=(255, 210, 60), background=(20, 20, 35))
+
+
+def test_inline_mode_copies_original_colors(qtbot: QtBot) -> None:
+    window = make_window(qtbot, display_mode=DisplayMode.INLINE)
+    window.show_blocks([OverlayBlock("村長", Region(10, 10, 80, 30), colors=YELLOW_ON_NAVY)])
+    assert window.layouts[0].colors == YELLOW_ON_NAVY
+    window.grab()
+
+
+def test_colors_are_not_copied_when_disabled_or_in_subtitle_mode(qtbot: QtBot) -> None:
+    block = OverlayBlock("村長", Region(10, 10, 80, 30), colors=YELLOW_ON_NAVY)
+    disabled = make_window(qtbot, display_mode=DisplayMode.INLINE, match_text_colors=False)
+    disabled.show_blocks([block])
+    assert disabled.layouts[0].colors is None
+    subtitle = make_window(qtbot)
+    subtitle.set_region(Region(0, 0, 400, 100))
+    subtitle.show_blocks([block])
+    assert subtitle.layouts[0].colors is None

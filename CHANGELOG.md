@@ -15,6 +15,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Preprocesamiento opcional (escalado, escala de grises, binarización Otsu o adaptativa), desactivado por defecto.
 - Hilo `OcrWorker` que solo publica cuando cambia el texto, con estadísticas de latencia (p50/p95) en el diagnóstico.
 - Submenú **Motor OCR** en la bandeja y sección `ocr` en la configuración.
+- El nombre de quien habla en una novela visual se reconoce como un bloque aparte del diálogo (también etiquetas como `【村長】` o `村長：` y frases que abren comillas).
+- Opción **Copiar colores del texto original** (activada por defecto): en el modo sobre el texto, cada bloque usa el color de letra y de fondo del original, estimados de la captura.
 - ADR-0004 sobre la elección del motor OCR.
 
 ### Changed
@@ -24,7 +26,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Fixed
 
-- En el modo «Sobre el texto original», los bloques cercanos (como el nombre de quien habla y el diálogo en una novela visual) ya no se superponen: los bloques estrechos se ensanchan en vez de partirse en líneas y, si aun así chocan, se separan.
+- En el modo «Sobre el texto original», los bloques cercanos (como el nombre de quien habla y el diálogo en una novela visual) ya no se superponen: los bloques estrechos se ensanchan en vez de partirse en líneas y, si aun así chocan, se separan. El margen interior se adapta al tamaño del texto para que la letra no quede diminuta.
 
 ## [0.3.0] - 2026-12-02
 

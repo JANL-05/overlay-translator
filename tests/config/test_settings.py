@@ -123,6 +123,7 @@ def test_ocr_defaults() -> None:
     assert ocr.device is OcrDevice.CPU
     assert ocr.threads == 2
     assert ocr.filter_furigana is True
+    assert AppSettings().overlay.match_text_colors is True
 
 
 def test_ocr_settings_validated(tmp_path: Path) -> None:

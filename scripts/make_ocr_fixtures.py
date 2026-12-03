@@ -20,6 +20,10 @@ DIALOGUE = (
     "この村は最近、魔物に襲われて困っておるのじゃ。",
     "どうか力を貸してはくれんかのう……」",
 )
+VISUAL_NOVEL = (
+    "よく来てくれた、旅の者よ。この村は最近、",
+    "魔物に襲われて困っておるのじゃ。",
+)
 
 
 def _font(path: Path, size: int) -> ImageFont.FreeTypeFont:
@@ -72,6 +76,17 @@ def furigana(font: Path) -> Image.Image:
     return image
 
 
+def visual_novel(font: Path) -> Image.Image:
+    """Caja de novela visual: nombre en amarillo justo encima del diálogo en blanco."""
+    image = Image.new("RGB", (900, 190), (70, 110, 160))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, 899, 189), fill=(20, 20, 35))
+    draw.text((30, 14), "村長", font=_font(font, 28), fill=(255, 210, 60))
+    draw.text((30, 58), VISUAL_NOVEL[0], font=_font(font, 28), fill=(255, 255, 255))
+    draw.text((30, 104), VISUAL_NOVEL[1], font=_font(font, 28), fill=(255, 255, 255))
+    return image
+
+
 def main() -> None:
     """Escribe las imágenes en ``tests/fixtures/ocr``."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -83,6 +98,7 @@ def main() -> None:
         ("menu", menu),
         ("vertical", vertical),
         ("furigana", furigana),
+        ("visual_novel", visual_novel),
     ):
         path = OUT / f"{name}.png"
         build(args.font).save(path, optimize=True)

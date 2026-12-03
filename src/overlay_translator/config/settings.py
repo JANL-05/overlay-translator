@@ -118,6 +118,8 @@ class OverlaySettings(_Section):
     background_opacity: Annotated[float, Field(ge=0.0, le=1.0)] = 0.75
     padding_px: Annotated[int, Field(ge=0, le=64)] = 10
     corner_radius_px: Annotated[int, Field(ge=0, le=64)] = 8
+    match_text_colors: bool = True
+    """En el modo sobre el texto, copiar los colores de letra y fondo del original."""
     show_diagnostics: bool = True
 
     @field_validator("text_color", "background_color")

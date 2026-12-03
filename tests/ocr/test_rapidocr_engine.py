@@ -9,12 +9,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from overlay_translator.config.settings import OcrDevice, OcrModelSize
-from overlay_translator.core.models import Region
+from overlay_translator.config.settings import OcrDevice, OcrModelSize, OcrSettings
+from overlay_translator.core.capture import LatestSlot
+from overlay_translator.core.models import Frame, Region
 from overlay_translator.ocr.base import OcrError, TextOrientation
 from overlay_translator.ocr.postprocess import build_blocks
 from overlay_translator.ocr.preprocess import PreprocessConfig, preprocess
 from overlay_translator.ocr.rapidocr_engine import RapidOcrEngine, build_params, quad_to_region
+from overlay_translator.ocr.worker import OcrWorker
 from tests.ocr.images import load_bgra
 
 if TYPE_CHECKING:
@@ -91,3 +93,25 @@ def test_closed_engine_raises(tmp_path: Path) -> None:
     ocr.close()
     with pytest.raises(OcrError, match="cerrado"):
         ocr.recognize(preprocess(load_bgra("menu"), PreprocessConfig()).image)
+
+
+def test_visual_novel_name_is_separate_and_keeps_colors(engine: RapidOcrEngine) -> None:
+    image = load_bgra("visual_novel")
+    height, width = image.shape[:2]
+    region = Region(200, 700, width, height)
+    frame = Frame(image=image, region=region, captured_at_ns=0, sequence=1, backend="test")
+    worker = OcrWorker(lambda: engine, LatestSlot(), LatestSlot(), OcrSettings())
+    result = worker.process(engine, frame)
+
+    assert [block.text for block in result.blocks] == [
+        "村長",
+        "よく来てくれた、旅の者よ。この村は最近、魔物に襲われて困っておるのじゃ。",
+    ]
+    name, dialogue = result.blocks
+    assert name.box.top >= region.top
+    assert name.colors is not None
+    assert dialogue.colors is not None
+    red, green, blue = name.colors.foreground
+    assert red > 200 and green > 160 and blue < 140  # amarillo
+    assert min(dialogue.colors.foreground) > 200  # blanco
+    assert max(dialogue.colors.background) < 60  # fondo oscuro de la caja

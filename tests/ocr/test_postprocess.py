@@ -28,7 +28,7 @@ def line(  # noqa: PLR0917 - forma compacta para describir cajas en las pruebas
         ("ｱｲﾃﾑ", "アイテム"),
         ("ＨＰ　１００", "HP 100"),  # noqa: RUF001 - ancho completo a propósito
         ("  Start   Game ", "Start Game"),
-        ("魔王 を 倒せ！", "魔王を倒せ!"),  # noqa: RUF001
+        ("魔王 を 倒せ！", "魔王を倒せ!"),
     ],
 )
 def test_normalize_text(raw: str, expected: str) -> None:
@@ -100,7 +100,7 @@ def test_menu_items_are_separate_blocks_in_reading_order() -> None:
 def test_fragments_of_same_row_are_joined() -> None:
     blocks = build_blocks(
         [
-            line("魔王を倒してくれないか？", 118, 24, 346, 46),  # noqa: RUF001
+            line("魔王を倒してくれないか？", 118, 24, 346, 46),
             line("勇者よ、", 10, 25, 97, 44),
         ]
     )
@@ -154,3 +154,52 @@ def test_blocks_on_same_row_are_ordered_left_to_right_despite_jitter() -> None:
 def test_rows_are_ordered_top_to_bottom() -> None:
     blocks = build_blocks([line("下", 10, 200, 40, 36), line("上", 300, 10, 40, 36)])
     assert [block.text for block in blocks] == ["上", "下"]
+
+
+def test_speaker_name_above_dialogue_is_a_separate_block() -> None:
+    blocks = build_blocks(
+        [
+            line("村長", 30, 14, 58, 30),
+            line("よく来てくれた、旅の者よ。この村は最近、", 30, 58, 560, 30),
+            line("魔物に襲われて困っておるのじゃ。", 30, 104, 450, 30),
+        ]
+    )
+    assert [block.text for block in blocks] == [
+        "村長",
+        "よく来てくれた、旅の者よ。この村は最近、魔物に襲われて困っておるのじゃ。",
+    ]
+
+
+@pytest.mark.parametrize("name", ["【村長】", "村長：", "Aldeano:"])
+def test_bracketed_or_colon_label_is_separate(name: str) -> None:
+    blocks = build_blocks(
+        [line(name, 30, 14, 300, 30), line("この村は最近、魔物に襲われて", 30, 54, 380, 30)]
+    )
+    assert len(blocks) == 2
+
+
+def test_line_opening_quotes_starts_new_block() -> None:
+    blocks = build_blocks(
+        [
+            line("旅人は静かに村へ入った。", 30, 14, 330, 30),
+            line("「ここが噂の村か……」", 30, 54, 300, 30),
+        ]
+    )
+    assert len(blocks) == 2
+
+
+def test_short_last_line_of_paragraph_stays_joined() -> None:
+    blocks = build_blocks(
+        [
+            line("この村は最近、魔物に襲われて", 30, 14, 400, 30),
+            line("困っておる。", 30, 54, 170, 30),
+        ]
+    )
+    assert [block.text for block in blocks] == ["この村は最近、魔物に襲われて困っておる。"]
+
+
+def test_vertical_speaker_name_column_is_separate() -> None:
+    blocks = build_blocks(
+        [line("村長", 300, 10, 30, 70), line("よく来てくれた旅の者よ", 256, 10, 30, 330)]
+    )
+    assert [block.text for block in blocks] == ["村長", "よく来てくれた旅の者よ"]
