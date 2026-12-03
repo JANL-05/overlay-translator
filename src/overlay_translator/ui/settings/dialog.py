@@ -80,6 +80,7 @@ class SettingsDialog(QDialog):
             current.ocr,
             current.translation,
             disk_cache_entries=disk_cache_entries,
+            updates=current.updates,
             parent=self,
         )
         pages: dict[str, QWidget] = {
@@ -134,13 +135,14 @@ class SettingsDialog(QDialog):
             capture=capture.model_dump(),
             ocr=ocr.model_dump(),
             translation=perf_translation.model_dump() | self.translation.values(),
+            updates=self.performance.updates_value().model_dump(),
         )
         try:
             settings = AppSettings.model_validate(data)
         except ValidationError as error:
             first = str(error.errors()[0]["loc"][0]) if error.errors() else "appearance"
             tab = "appearance" if first == "overlay" else first
-            if tab == "capture":
+            if tab in {"capture", "updates"}:
                 tab = "performance"
             messages = [str(item["msg"]) for item in error.errors()]
             return None, tab, messages

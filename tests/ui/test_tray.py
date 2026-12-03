@@ -14,6 +14,7 @@ from overlay_translator.config.settings import (
 from overlay_translator.ui.tray import TRANSLATION_CHOICES, TrayMenu
 
 if TYPE_CHECKING:
+    import pytest
     from pytestqt.qtbot import QtBot
 
 
@@ -57,3 +58,26 @@ def test_ocr_menu_reflects_settings(qtbot: QtBot) -> None:
 
     assert tray._ocr_actions["windows"].isChecked()
     assert not tray.furigana_action.isChecked()
+
+
+def test_update_action_hidden_until_release_found(qtbot: QtBot) -> None:
+    tray = TrayMenu(AppSettings())
+    del qtbot
+    assert not tray.update_action.isVisible()
+    tray.show_update("1.2.0")
+    assert tray.update_action.isVisible()
+    assert "1.2.0" in tray.update_action.text()
+
+
+def test_message_click_runs_callback_once(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    tray = TrayMenu(AppSettings())
+    del qtbot
+    shown: list[str] = []
+    monkeypatch.setattr(tray.tray, "isVisible", lambda: True)
+    monkeypatch.setattr(tray.tray, "showMessage", lambda title, *_: shown.append(title))
+    clicks: list[str] = []
+    tray.notify("Versión 9.9.9", "m", on_click=lambda: clicks.append("x"))
+    tray.tray.messageClicked.emit()
+    tray.tray.messageClicked.emit()
+    assert shown == ["Versión 9.9.9"]
+    assert clicks == ["x"], "el clic se consume: otra notificación no reabre la release"

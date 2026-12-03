@@ -1,4 +1,4 @@
-"""Pestaña «Rendimiento»: captura, hilos de CPU y caché."""
+"""Pestaña «Rendimiento»: captura, hilos de CPU, caché y aviso de versiones."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -17,6 +18,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from overlay_translator.config.settings import UpdateSettings
 
 if TYPE_CHECKING:
     from overlay_translator.config.settings import (
@@ -65,9 +68,11 @@ class PerformancePage(QWidget):
         translation: TranslationSettings,
         *,
         disk_cache_entries: int | None,
+        updates: UpdateSettings | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        self._updates = updates or UpdateSettings()
         self._capture = capture
         self._ocr = ocr
         self._translation = translation
@@ -117,11 +122,25 @@ class PerformancePage(QWidget):
         cache_form.addRow(clear_row)
         self.set_disk_cache_entries(disk_cache_entries)
 
+        self.updates_check = QCheckBox("Buscar nuevas versiones al iniciar (una vez al día)", self)
+        updates_box = self._build_updates_box()
+
         layout = QVBoxLayout(self)
         layout.addWidget(capture_box)
         layout.addWidget(cpu_box)
         layout.addWidget(cache_box)
+        layout.addWidget(updates_box)
         layout.addStretch(1)
+
+    def _build_updates_box(self) -> QGroupBox:
+        self.updates_check.setChecked(self._updates.check)
+        self.updates_check.setToolTip(
+            "Consulta las releases públicas de GitHub. Solo avisa: nunca descarga nada."
+        )
+        box = QGroupBox("Actualizaciones", self)
+        layout = QVBoxLayout(box)
+        layout.addWidget(self.updates_check)
+        return box
 
     def set_disk_cache_entries(self, count: int | None) -> None:
         """Muestra cuántas traducciones hay guardadas en disco (``None`` = sin disco)."""
@@ -148,3 +167,7 @@ class PerformancePage(QWidget):
             }
         )
         return capture, ocr, translation
+
+    def updates_value(self) -> UpdateSettings:
+        """Sección de actualizaciones con el estado de la casilla."""
+        return self._updates.model_copy(update={"check": self.updates_check.isChecked()})

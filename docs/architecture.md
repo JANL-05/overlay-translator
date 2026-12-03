@@ -105,6 +105,17 @@ Escribe solo el hilo de traducción, cada hilo con su propia conexión y en modo
 | `ocr` | Hilos de OCR y traducción |
 | `capture` | Todo el pipeline |
 
+## Empaquetado
+
+El ejecutable se compila con PyInstaller en modo carpeta y se distribuye como instalador de Inno Setup o como ZIP portable ([ADR-0007](adr/0007-empaquetado.md)). `config/paths.py` decide dónde vive cada archivo:
+
+| Archivo | Instalado | Portable (`portable.txt` junto al `.exe`) |
+|---|---|---|
+| `settings.json`, `data.sqlite3`, `models\` | `%LOCALAPPDATA%\overlay-translator\` | `data\` |
+| Registro | `%LOCALAPPDATA%\overlay-translator\Logs\` | `data\logs\` |
+
+El aviso de nuevas versiones (`core/updates.py`) consulta GitHub en un hilo *daemon* al arrancar, como mucho una vez al día, y entrega el resultado a la interfaz con una señal Qt en cola. Solo avisa: nunca descarga.
+
 ## Decisiones
 
 Las decisiones de arquitectura se registran en [`docs/adr/`](adr/).

@@ -16,3 +16,7 @@ trim_trailing_whitespace = false
 
 [*.{bat,cmd,ps1,iss}]
 end_of_line = crlf
+
+# Inno Setup solo reconoce UTF-8 si el archivo lleva BOM.
+[*.iss]
+charset = utf-8-bom

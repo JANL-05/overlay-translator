@@ -18,10 +18,12 @@ funcionando con una base en memoria y lo avisa.
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING, Final
 
-from PySide6.QtCore import QObject, QTimer
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtWidgets import QSystemTrayIcon
 
 from overlay_translator.config.secrets import KeyringSecretStore, SecretName, SecretStoreError
 from overlay_translator.config.settings import TranslatorName, default_models_dir
@@ -33,6 +35,13 @@ from overlay_translator.core.capture import (
 from overlay_translator.core.database import Database, DatabaseError, default_database_path
 from overlay_translator.core.history import HistoryStore
 from overlay_translator.core.models import Frame, Region
+from overlay_translator.core.updates import (
+    Release,
+    UpdateResult,
+    check_in_background,
+    fetch_latest_release,
+    is_check_due,
+)
 from overlay_translator.ocr import OcrResult, OcrWorker, create_ocr_engine
 from overlay_translator.translators import TranslationCache, create_translator
 from overlay_translator.translators.cache import DiskCache
@@ -87,6 +96,13 @@ def choose_backend(
 class AppController(QObject):
     """Estado de la aplicación y reacción a las acciones del usuario."""
 
+    update_checked = Signal(object)
+    """Resultado (:class:`UpdateResult`) de la comprobación de versiones.
+
+    Se emite desde el hilo de la consulta; la conexión en cola lo entrega en el
+    hilo de la interfaz.
+    """
+
     def __init__(
         self,
         store: SettingsStore,
@@ -98,6 +114,8 @@ class AppController(QObject):
         secrets: SecretStore | None = None,
         models_dir: Path | None = None,
         database: Database | None = None,
+        release_fetcher: Callable[[], Release] | None = None,
+        clock: Callable[[], float] = time.time,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -123,6 +141,10 @@ class AppController(QObject):
         )
         self._history = HistoryStore(self._database)
         self._history_window: HistoryWindow | None = None
+        self._release_fetcher: Callable[[], Release] = release_fetcher or fetch_latest_release
+        self._clock = clock
+        self._update_check_running = False
+        self._available_update: Release | None = None
 
         self._capture: CaptureWorker | None = None
         self._capture_backend: CaptureBackendName | None = None
@@ -146,6 +168,7 @@ class AppController(QObject):
         self._diagnostics_timer = QTimer(self)
         self._diagnostics_timer.setInterval(DIAGNOSTICS_INTERVAL_MS)
         self._diagnostics_timer.timeout.connect(self._on_diagnostics_tick)
+        self.update_checked.connect(self._on_update_checked)
 
     # -------------------------------------------------------------- Ciclo de vida
     @property
@@ -184,6 +207,11 @@ class AppController(QObject):
         return self._history_window
 
     @property
+    def available_update(self) -> Release | None:
+        """Versión más nueva encontrada en GitHub, si la hay."""
+        return self._available_update
+
+    @property
     def last_result(self) -> OcrResult | None:
         """Último resultado de OCR mostrado."""
         return self._last_result.ocr if self._last_result is not None else None
@@ -211,6 +239,27 @@ class AppController(QObject):
                 f"{self._database_error}. La caché y el historial solo duran esta sesión.",
             )
         self._diagnostics_timer.start()
+        self.check_for_updates()
+
+    def check_for_updates(self, *, force: bool = False) -> bool:
+        """Consulta en segundo plano si hay versión nueva; devuelve si se lanzó.
+
+        Sin ``force`` respeta el ajuste y el intervalo diario. El resultado llega a
+        :meth:`_on_update_checked` por :attr:`update_checked`.
+        """
+        updates = self._settings.updates
+        if self._update_check_running:
+            return False
+        if not force and not (updates.check and is_check_due(updates.last_check, self._clock())):
+            return False
+        self._update_check_running = True
+        check_in_background(self._release_fetcher, self.update_checked.emit, self._clock)
+        return True
+
+    def open_update_page(self) -> None:
+        """Abre en el navegador la página de la release encontrada."""
+        if self._available_update is not None:
+            QDesktopServices.openUrl(QUrl(self._available_update.url))
 
     def shutdown(self) -> None:
         """Detiene hilos, libera atajos y guarda la configuración."""
@@ -352,8 +401,11 @@ class AppController(QObject):
         secrets_changed = self._store_secrets(secrets or {})
         old = self._settings
         capture = settings.capture.model_copy(update={"region": old.capture.region})
-        new = settings.model_copy(update={"capture": capture})
+        updates = settings.updates.model_copy(update={"last_check": old.updates.last_check})
+        new = settings.model_copy(update={"capture": capture, "updates": updates})
         self._update_settings(new)
+        if updates.check and not old.updates.check:
+            self.check_for_updates()
         if new.translation.cache_size != old.translation.cache_size:
             self._cache.resize(new.translation.cache_size)
         region = capture.region
@@ -414,6 +466,7 @@ class AppController(QObject):
             lambda on: self.set_match_text_colors(enabled=bool(on))
         )
         self.tray.translator_selected.connect(self.set_translator)
+        self.tray.update_requested.connect(self.open_update_page)
         self.tray.quit_requested.connect(self.request_quit)
 
     def _open_database(self) -> Database:
@@ -436,6 +489,26 @@ class AppController(QObject):
         self.overlay.set_settings(settings.overlay)
         self.tray.apply_settings(settings)
         self._save()
+
+    def _on_update_checked(self, result: object) -> None:
+        self._update_check_running = False
+        if not isinstance(result, UpdateResult) or result.release is None:
+            return
+        updates = self._settings.updates.model_copy(update={"last_check": result.checked_at})
+        self._settings = self._settings.model_copy(update={"updates": updates})
+        self._save()
+        if not result.update_available:
+            return
+        release = result.release
+        self._available_update = release
+        logger.info("Hay una versión nueva: %s", release.label)
+        self.tray.show_update(release.label)
+        self.tray.notify(
+            f"Versión {release.label} disponible",
+            "Pulsa aquí para abrir la página de descarga.",
+            on_click=self.open_update_page,
+            icon=QSystemTrayIcon.MessageIcon.Information,
+        )
 
     def _save(self) -> None:
         try:
