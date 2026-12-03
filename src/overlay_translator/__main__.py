@@ -56,6 +56,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="fuerza un backend de captura solo para esta ejecución",
     )
     parser.add_argument(
+        "--minimized",
+        action="store_true",
+        help="arranca solo en la bandeja, sin abrir la ventana principal",
+    )
+    parser.add_argument(
         "--smoke-test",
         type=Path,
         default=None,
@@ -109,7 +114,11 @@ def main(argv: Sequence[str] | None = None, *, run_gui: GuiRunner | None = None)
         return run_smoke_test(args.smoke_test)
     from overlay_translator.app import GuiOptions  # noqa: PLC0415 - ver _run_gui
 
-    options = GuiOptions(settings_path=args.settings, capture_backend=args.capture_backend)
+    options = GuiOptions(
+        settings_path=args.settings,
+        capture_backend=args.capture_backend,
+        minimized=args.minimized,
+    )
     return (run_gui or _run_gui)(options)
 
 

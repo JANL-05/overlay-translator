@@ -102,8 +102,8 @@ def exclude_from_capture(hwnd: int) -> bool:
         excluded = bool(set_affinity(ctypes.c_void_p(hwnd), _WDA_EXCLUDEFROMCAPTURE))
         if not excluded:
             logger.warning(
-                "SetWindowDisplayAffinity falló (¿Windows anterior a 10 2004?); el overlay "
-                "podría aparecer en la captura"
+                "SetWindowDisplayAffinity falló (¿Windows anterior a 10 2004?); la ventana "
+                "podría aparecer en la captura y el OCR la leería"
             )
     return excluded
 

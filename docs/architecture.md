@@ -116,6 +116,10 @@ El ejecutable se compila con PyInstaller en modo carpeta y se distribuye como in
 
 El aviso de nuevas versiones (`core/updates.py`) consulta GitHub en un hilo *daemon* al arrancar, como mucho una vez al día, y entrega el resultado a la interfaz con una señal Qt en cola. Solo avisa: nunca descarga.
 
+## Interfaz
+
+`MainWindow` y `TrayMenu` emiten las mismas señales y el controlador las conecta con el mismo código, así que la ventana y el menú de la bandeja no pueden divergir. Un filtro de eventos instalado en `QApplication` (`CaptureExclusionFilter`) excluye de la captura cada ventana de nivel superior en cuanto se muestra; ninguna ventana nueva depende de acordarse de hacerlo. La segunda ejecución de la aplicación se conecta a un `QLocalServer` de la primera, que muestra su ventana ([ADR-0008](adr/0008-ventana-principal.md)).
+
 ## Decisiones
 
 Las decisiones de arquitectura se registran en [`docs/adr/`](adr/).

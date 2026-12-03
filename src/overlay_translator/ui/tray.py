@@ -120,6 +120,7 @@ def build_app_icon() -> QIcon:
 class TrayMenu(QObject):
     """Bandeja del sistema y su menú. Solo emite señales; no contiene lógica."""
 
+    show_window_requested = Signal()
     select_region_requested = Signal()
     toggle_overlay_requested = Signal()
     display_choice_selected = Signal(str)
@@ -139,6 +140,11 @@ class TrayMenu(QObject):
         self.tray = QSystemTrayIcon(build_app_icon(), self)
         self.tray.setToolTip("overlay-translator")
 
+        self.open_action = QAction("Abrir Overlay Translator", self.menu)
+        open_font = QFont(self.open_action.font())
+        open_font.setBold(True)
+        self.open_action.setFont(open_font)
+        self.open_action.triggered.connect(self.show_window_requested)
         self.select_action = QAction(self.menu)
         self.select_action.triggered.connect(self.select_region_requested)
         self.toggle_action = QAction("Mostrar overlay", self.menu)
@@ -164,6 +170,8 @@ class TrayMenu(QObject):
         self.quit_action.triggered.connect(self.quit_requested)
         self._on_message_clicked: Callable[[], None] | None = None
 
+        self.menu.insertAction(display_menu.menuAction(), self.open_action)
+        self.menu.insertSeparator(display_menu.menuAction())
         self.menu.insertAction(display_menu.menuAction(), self.select_action)
         self.menu.insertAction(display_menu.menuAction(), self.toggle_action)
         self.menu.addSeparator()
@@ -296,8 +304,11 @@ class TrayMenu(QObject):
             callback()
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            self.select_region_requested.emit()
+        if reason in {
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        }:
+            self.show_window_requested.emit()
 
 
 def _set_checked_silently(action: QAction, checked: bool) -> None:

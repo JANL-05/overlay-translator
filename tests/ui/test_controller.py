@@ -710,3 +710,73 @@ def test_enabling_updates_in_settings_triggers_check(
     with qtbot.waitSignal(ctrl.update_checked, timeout=3000):
         ctrl.apply_settings(ctrl.settings.model_copy(update={"updates": UpdateSettings()}))
     assert ctrl.settings.updates.check
+
+
+# ------------------------------------------------------------ Ventana principal
+def test_start_shows_main_window_unless_minimized(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder
+) -> None:
+    shown = make_controller(store, recorder)
+    shown.start()
+    hidden = make_controller(store, recorder)
+    hidden.start(show_window=False)
+    try:
+        qtbot.waitUntil(shown.main_window.isVisible, timeout=1000)
+        assert not hidden.main_window.isVisible()
+    finally:
+        shown.shutdown()
+        hidden.shutdown()
+
+
+def test_main_window_controls_change_settings(
+    qtbot: QtBot, controller: AppController, store: SettingsStore
+) -> None:
+    window = controller.main_window
+    window.display_combo.activated.emit(window.display_combo.findData("inline"))
+    assert store.load().overlay.display_mode is DisplayMode.INLINE
+    assert controller.tray._display_actions["inline"].isChecked()
+
+    controller.set_display_choice("subtitle_above")
+    assert window.display_combo.currentData() == "subtitle_above", "bandeja → ventana"
+
+    window.overlay_check.click()
+    assert not controller.overlay.enabled
+    assert not controller.tray.toggle_action.isChecked()
+    del qtbot
+
+
+def test_select_region_minimizes_main_window(qtbot: QtBot, controller: AppController) -> None:
+    controller.show_main_window()
+    qtbot.waitUntil(controller.main_window.isVisible, timeout=1000)
+    controller.main_window.select_button.click()
+    assert controller.main_window.isMinimized()
+    controller.selector.cancel()
+
+
+def test_region_is_shown_in_main_window(
+    qtbot: QtBot, controller: AppController, store: SettingsStore
+) -> None:
+    del qtbot
+    controller.set_region(REGION)
+    assert f"{REGION.width} x {REGION.height}" in controller.main_window.status_label.text()
+    assert store.load().capture.region == REGION
+
+
+def test_closing_main_window_keeps_app_in_tray(
+    qtbot: QtBot, controller: AppController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "overlay_translator.ui.main_window.QSystemTrayIcon.isSystemTrayAvailable",
+        staticmethod(lambda: True),
+    )
+    notes: list[str] = []
+    monkeypatch.setattr(controller.tray, "notify", lambda title, *_a, **_k: notes.append(title))
+    controller.show_main_window()
+    qtbot.waitUntil(controller.main_window.isVisible, timeout=1000)
+    controller.main_window.close()
+    controller.show_main_window()
+    controller.main_window.close()
+    assert not controller.main_window.isVisible()
+    assert notes == ["Overlay Translator sigue activo"], "el aviso sale una sola vez"
+    controller.tray.show_window_requested.emit()
+    assert controller.main_window.isVisible()

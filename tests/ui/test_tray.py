@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from PySide6.QtWidgets import QSystemTrayIcon
+
 from overlay_translator.config.settings import (
     AppSettings,
     OcrEngineName,
@@ -81,3 +83,11 @@ def test_message_click_runs_callback_once(qtbot: QtBot, monkeypatch: pytest.Monk
     tray.tray.messageClicked.emit()
     assert shown == ["Versión 9.9.9"]
     assert clicks == ["x"], "el clic se consume: otra notificación no reabre la release"
+
+
+def test_click_on_icon_opens_main_window(qtbot: QtBot) -> None:
+    tray = TrayMenu(AppSettings())
+    with qtbot.waitSignal(tray.show_window_requested):
+        tray.tray.activated.emit(QSystemTrayIcon.ActivationReason.Trigger)
+    with qtbot.waitSignal(tray.show_window_requested):
+        tray.open_action.trigger()
