@@ -7,13 +7,13 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** pre-alfa (`v0.4.0`). Listos el setup del repositorio, la captura de pantalla, el overlay con selector de región y atajos, y el OCR de japonés. Por ahora el overlay muestra el texto reconocido, todavía sin traducir. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** pre-alfa (`v0.4.0`, con la traducción del Módulo 4 en `develop`). Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés y la traducción con DeepL, Google, un LLM o NLLB local. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
 - Captura de pantalla por GPU (Windows Graphics Capture / DXGI) con detección de cambios por hash: si la pantalla no cambia, no se procesa nada.
 - OCR intercambiable, optimizado para **japonés**: RapidOCR (modelos PP-OCR en ONNX), Windows OCR y Tesseract.
-- Traducción intercambiable: modelos locales offline (NLLB-200, OPUS-MT vía CTranslate2) o APIs en la nube (DeepL, OpenAI), con caché en memoria.
+- Traducción intercambiable: modelo local offline (NLLB-200 vía CTranslate2), APIs en la nube (DeepL, Google) o cualquier LLM compatible con OpenAI (OpenAI, Ollama, LM Studio), con caché en memoria.
 - Overlay transparente, click-through y excluido de la propia captura; compatible con *Borderless Windowed*.
 - Selector de región, hotkeys globales, historial de diálogos y estilo de texto configurable.
 
@@ -92,6 +92,35 @@ La opción **Filtrar furigana** quita la lectura en kana que aparece sobre los k
 
 En el modo **Sobre el texto original**, **Copiar colores del texto original** (en *Modo de visualización*) pinta cada bloque con el color de letra y de fondo del juego, de modo que el nombre de un personaje conserva su color y el texto se integra en la caja de diálogo.
 
+### Traducción
+
+En la bandeja, **Traducción** elige el motor. Mientras llega la traducción, el overlay muestra el japonés reconocido.
+
+| Motor | Qué necesita | Notas |
+|---|---|---|
+| DeepL (recomendado) | Clave de la [API de DeepL](https://www.deepl.com/pro-api) | El plan Free da 500 000 caracteres al mes. Usa los diálogos anteriores como contexto. |
+| Google Translate | Clave de [Cloud Translation](https://cloud.google.com/translate) | De pago por carácter tras el crédito gratuito. |
+| LLM | Un servidor compatible con OpenAI y un modelo | OpenAI necesita clave; Ollama y LM Studio funcionan en local sin clave. |
+| NLLB local | Nada (descarga unos 630 MB la primera vez) | Sin conexión, en CPU con 2 hilos. Licencia del modelo CC-BY-NC 4.0: solo uso no comercial. |
+| Desactivada | — | Muestra solo el texto japonés. |
+
+Las claves, el idioma de destino y el servidor LLM se configuran en **Traducción → Configurar traducción…**. Las claves se guardan cifradas en el **Administrador de credenciales de Windows** y nunca en `settings.json`. También se pueden pasar por variable de entorno, que tiene prioridad:
+
+```powershell
+$env:OVERLAY_TRANSLATOR_DEEPL_KEY = "tu-clave:fx"
+uv run overlay-translator
+```
+
+Para traducir con un LLM local con [Ollama](https://ollama.com/):
+
+```powershell
+ollama pull qwen3:8b
+```
+
+Después, en **Configurar traducción…**, elige el preajuste *Ollama (local)* y escribe el modelo (`qwen3:8b`). La primera petición tarda mientras Ollama carga el modelo en memoria. Ten en cuenta que un LLM local compite con el juego por la GPU.
+
+Las traducciones se guardan en una caché en memoria: un texto repetido se muestra al instante y no gasta cuota.
+
 ## Desarrollo
 
 Requisitos: [Git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/) y [GitHub CLI](https://cli.github.com/). uv instala automáticamente Python 3.12 para el proyecto.
@@ -137,7 +166,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.2.0` | Módulo 1: captura de pantalla ultrarrápida ([benchmarks](docs/benchmarks.md)) | ✅ |
 | `0.3.0` | Módulo 2: overlay click-through y selector de región | ✅ |
 | `0.4.0` | Módulo 3: OCR y preprocesamiento | ✅ |
-| `0.5.0` | Módulo 4: traducción asíncrona con caché | ⏳ |
+| `0.5.0` | Módulo 4: traducción asíncrona con caché | 🚧 |
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ⏳ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ⏳ |
 

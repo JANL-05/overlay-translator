@@ -18,6 +18,7 @@ import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from overlay_translator.config.hotkeys import HotkeyParseError, parse_hotkey
+from overlay_translator.config.languages import LANGUAGES
 from overlay_translator.core.capture.factory import CaptureBackendName
 from overlay_translator.core.models import Region
 
@@ -156,6 +157,61 @@ class OcrSettings(_Section):
     binarize: BinarizeMode = BinarizeMode.NONE
 
 
+class TranslatorName(StrEnum):
+    """Motor de traducción; ``off`` muestra solo el texto reconocido."""
+
+    OFF = "off"
+    DEEPL = "deepl"
+    GOOGLE = "google"
+    LLM = "llm"
+    NLLB = "nllb"
+
+
+class LlmSettings(_Section):
+    """Servidor compatible con la API de OpenAI (OpenAI, Ollama, LM Studio…)."""
+
+    base_url: str = "https://api.openai.com/v1"
+    model: str = ""
+    """Vacío hasta que el usuario lo elige: los nombres de modelo cambian a menudo."""
+    temperature: Annotated[float, Field(ge=0.0, le=2.0)] = 0.2
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value.startswith(("http://", "https://")):
+            msg = f"URL inválida {value!r}; debe empezar por http:// o https://"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("model")
+    @classmethod
+    def _strip_model(cls, value: str) -> str:
+        return value.strip()
+
+
+class TranslationSettings(_Section):
+    """Motor de traducción, idiomas y caché."""
+
+    engine: TranslatorName = TranslatorName.DEEPL
+    source_language: str = "ja"
+    target_language: str = "es"
+    timeout_s: Annotated[float, Field(gt=0, le=120)] = 15.0
+    context_lines: Annotated[int, Field(ge=0, le=20)] = 4
+    """Bloques anteriores que se envían como contexto (DeepL y LLM)."""
+    cache_size: Annotated[int, Field(ge=0, le=100_000)] = 5000
+    nllb_threads: Annotated[int, Field(ge=1, le=16)] = 2
+    llm: LlmSettings = LlmSettings()
+
+    @field_validator("source_language", "target_language")
+    @classmethod
+    def _check_language(cls, value: str) -> str:
+        if value not in LANGUAGES:
+            msg = f"idioma no admitido {value!r}; usa uno de {sorted(LANGUAGES)}"
+            raise ValueError(msg)
+        return value
+
+
 class AppSettings(_Section):
     """Configuración completa."""
 
@@ -163,6 +219,7 @@ class AppSettings(_Section):
     overlay: OverlaySettings = OverlaySettings()
     capture: CaptureSettings = CaptureSettings()
     ocr: OcrSettings = OcrSettings()
+    translation: TranslationSettings = TranslationSettings()
 
 
 def default_models_dir() -> Path:

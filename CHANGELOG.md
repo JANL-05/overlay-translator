@@ -6,6 +6,25 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- Traducción en tiempo real con cuatro motores intercambiables desde la bandeja (**Traducción**):
+  - **DeepL** (API Free y Pro; la clave que termina en `:fx` usa el plan gratuito). Envía los bloques anteriores como contexto.
+  - **Google Translate** (Cloud Translation v2).
+  - **LLM compatible con OpenAI**: OpenAI, Ollama o LM Studio, con modelo elegido por el usuario.
+  - **NLLB-200 local** (600M, CTranslate2 int8): sin conexión tras descargar unos 630 MB la primera vez, en una revisión fijada y con huellas verificadas.
+- El overlay muestra primero el japonés reconocido y lo sustituye por la traducción en cuanto llega.
+- Hilo `TranslationWorker` con bucle `asyncio`: traduce todos los bloques de la pantalla en una sola petición, sin textos repetidos, y descarta los resultados que ya quedaron viejos.
+- Caché LRU en memoria (5000 entradas por defecto): un diálogo repetido aparece traducido al instante y no gasta cuota.
+- Diálogo **Configurar traducción…** con idioma de destino, líneas de contexto, claves de API y servidor LLM.
+- Las claves se guardan en el Administrador de credenciales de Windows (`keyring`) o se leen de las variables `OVERLAY_TRANSLATOR_{DEEPL,GOOGLE,LLM}_KEY`; nunca en `settings.json`.
+- Diagnóstico de traducción: motor, textos traducidos, aciertos de caché, latencia p50, errores y progreso de descarga del modelo.
+- Sección `translation` en la configuración y ADR-0005.
+
+### Fixed
+
+- El menú de la bandeja marca ahora el motor OCR y el filtro de furigana guardados al arrancar.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added

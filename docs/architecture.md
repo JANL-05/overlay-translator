@@ -22,8 +22,12 @@ classDiagram
         +recognize(image) list~TextBlock~
     }
     class Translator {
-        <<Protocol>>
-        +translate(text, src, dst) Translation
+        <<ABC>>
+        +name: str
+        +cache_key: str
+        +prepare()
+        +translate(texts, context) list~str~
+        +aclose()
     }
     class Pipeline {
         -capture: CaptureBackend
@@ -57,10 +61,11 @@ sequenceDiagram
         O->>O: preprocesar + OCR
         O->>T: textos reconocidos
         T->>T: buscar en caché
-        opt no está en caché
-            T->>T: traducir (local o nube)
+        T->>UI: japonés + lo que ya estaba en caché
+        opt faltan textos y no hay una lectura más nueva
+            T->>T: traducir los que faltan (una petición)
+            T->>UI: señal con traducciones
         end
-        T->>UI: señal con traducciones
         UI->>UI: repintar overlay
     end
 ```
