@@ -1,35 +1,31 @@
-"""Diálogo para cambiar los atajos globales.
+"""Pestaña «Atajos»: captura y validación de los atajos globales.
 
-Mientras está abierto, el controlador desactiva los atajos registrados: si no,
-pulsar la combinación actual (p. ej. Ctrl+Alt+R) dispararía la acción en lugar de
-llegar al campo de edición.
+Mientras la ventana de ajustes está abierta, el controlador desactiva los atajos
+registrados: si no, pulsar la combinación actual (p. ej. Ctrl+Alt+R) dispararía la
+acción en lugar de llegar al campo de edición.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
     QFormLayout,
     QKeySequenceEdit,
     QLabel,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from overlay_translator.config.hotkeys import HotkeyParseError, parse_hotkey
 from overlay_translator.config.settings import HotkeySettings
 
-if TYPE_CHECKING:
-    from PySide6.QtWidgets import QWidget
-
 ACTION_LABELS: Final[dict[str, str]] = {
     "select_region": "Seleccionar región",
     "toggle_overlay": "Mostrar/ocultar overlay",
+    "show_history": "Historial de diálogos",
     "quit": "Salir",
 }
 
@@ -59,16 +55,19 @@ def validate_bindings(bindings: dict[str, str]) -> tuple[HotkeySettings | None, 
     return HotkeySettings.model_validate(normalized), []
 
 
-class HotkeyDialog(QDialog):
-    """Tres campos de captura de atajo, botón de valores por defecto y validación."""
+class HotkeyPage(QWidget):
+    """Un campo de captura por acción y botón de valores por defecto."""
 
     def __init__(self, current: HotkeySettings, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Atajos de teclado")
-        self.setMinimumWidth(380)
-        self._result: HotkeySettings | None = None
         self._edits: dict[str, QKeySequenceEdit] = {}
 
+        hint = QLabel(
+            "Haz clic en un campo y pulsa la nueva combinación. "
+            "Debe incluir al menos Ctrl, Alt, Shift o Win.",
+            self,
+        )
+        hint.setWordWrap(True)
         form = QFormLayout()
         for action, text in current.as_actions().items():
             edit = QKeySequenceEdit(QKeySequence(text), self)
@@ -77,27 +76,15 @@ class HotkeyDialog(QDialog):
             edit.setObjectName(f"edit_{action}")
             self._edits[action] = edit
             form.addRow(ACTION_LABELS[action], edit)
-
-        hint = QLabel(
-            "Haz clic en un campo y pulsa la nueva combinación. "
-            "Debe incluir al menos Ctrl, Alt, Shift o Win."
-        )
-        hint.setWordWrap(True)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
-        )
-        reset = QPushButton("Restablecer valores por defecto", self)
-        reset.setObjectName("reset_button")
-        buttons.addButton(reset, QDialogButtonBox.ButtonRole.ResetRole)
+        reset = QPushButton("Restablecer atajos por defecto", self)
+        reset.setObjectName("reset_hotkeys")
         reset.clicked.connect(self.reset_to_defaults)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
         layout.addWidget(hint)
         layout.addLayout(form)
-        layout.addWidget(buttons)
+        layout.addWidget(reset)
+        layout.addStretch(1)
 
     def bindings(self) -> dict[str, str]:
         """Texto actual de cada campo, en el formato portable de Qt."""
@@ -107,7 +94,7 @@ class HotkeyDialog(QDialog):
         }
 
     def set_binding(self, action: str, text: str) -> None:
-        """Escribe un atajo en un campo (útil para pruebas y para restablecer)."""
+        """Escribe un atajo en un campo."""
         self._edits[action].setKeySequence(QKeySequence(text))
 
     def reset_to_defaults(self) -> None:
@@ -115,15 +102,6 @@ class HotkeyDialog(QDialog):
         for action, text in HotkeySettings().as_actions().items():
             self.set_binding(action, text)
 
-    def result_settings(self) -> HotkeySettings | None:
-        """Configuración aceptada, o ``None`` si se canceló."""
-        return self._result
-
-    def accept(self) -> None:
-        """Solo cierra si todos los atajos son válidos y distintos."""
-        settings, errors = validate_bindings(self.bindings())
-        if settings is None:
-            QMessageBox.warning(self, "Atajos no válidos", "\n".join(errors))
-            return
-        self._result = settings
-        super().accept()
+    def values(self) -> tuple[HotkeySettings | None, list[str]]:
+        """Atajos validados, o ``None`` y los errores."""
+        return validate_bindings(self.bindings())

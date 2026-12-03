@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from overlay_translator.core.capture import LatestSlot
+from overlay_translator.core.database import Database
+from overlay_translator.core.history import HistoryStore
 from overlay_translator.translators.base import TranslationError, TranslatorUnavailableError
 from overlay_translator.translators.cache import TranslationCache
 from overlay_translator.translators.worker import TranslatedResult, TranslationWorker
@@ -33,6 +35,7 @@ class Pipeline:
         *,
         cache: TranslationCache | None = None,
         factory: Callable[[DownloadProgress], Translator | None] | None = None,
+        history: HistoryStore | None = None,
     ) -> None:
         self.source: LatestSlot[OcrResult] = LatestSlot()
         self.output: LatestSlot[TranslatedResult] = LatestSlot()
@@ -43,6 +46,7 @@ class Pipeline:
             self.output,
             self.cache,
             context_lines=2,
+            history=history,
         )
 
     def next(self) -> TranslatedResult:
@@ -309,3 +313,34 @@ def test_download_progress_reported() -> None:
         assert pipeline.worker.download_progress is None
     finally:
         pipeline.worker.stop()
+
+
+def test_completed_translations_are_recorded(make_pipeline: Callable[..., Pipeline]) -> None:
+    db = Database(None)
+    history = HistoryStore(db)
+    cache = TranslationCache()
+    cache.put("fake:ja>es", "はい", "Sí")
+    try:
+        pipeline = make_pipeline(FakeTranslator(), cache=cache, history=history)
+        pipeline.source.put(ocr_result("はい", sequence=1))
+        cached = pipeline.until(lambda r: r.complete)
+        pipeline.source.put(ocr_result("はい", "次へ", sequence=2))
+        final = pipeline.until(lambda r: r.complete and r.ocr.frame_sequence == 2)
+
+        assert [e.source for e in cached.recorded] == ["はい"]
+        assert [(e.source, e.translation) for e in final.recorded] == [("次へ", "[es] 次へ")]
+        assert [e.engine for e in history.recent()] == ["Fake", "Fake"]
+    finally:
+        db.close()
+
+
+def test_untranslated_results_are_not_recorded(make_pipeline: Callable[..., Pipeline]) -> None:
+    db = Database(None)
+    history = HistoryStore(db)
+    try:
+        pipeline = make_pipeline(None, history=history)
+        pipeline.source.put(ocr_result("一"))
+        assert pipeline.next().recorded == ()
+        assert history.count() == 0
+    finally:
+        db.close()

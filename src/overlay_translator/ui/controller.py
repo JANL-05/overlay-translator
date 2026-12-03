@@ -7,8 +7,12 @@ propios y llega aquí por :class:`SlotBridge`::
         ─▶ TranslationWorker ─▶ LatestSlot[TranslatedResult] ─▶ overlay
 
 El overlay muestra primero el japonés reconocido y lo sustituye por la traducción
-en cuanto llega. Cambiar de motor de traducción solo reinicia ese hilo: la captura
-y el OCR siguen funcionando.
+en cuanto llega. Al aplicar ajustes solo se reinicia la etapa que cambia y las
+posteriores: un motor de traducción nuevo no corta la captura ni el OCR.
+
+La caché de traducciones y el historial viven en una base SQLite local. Si no se
+puede abrir (disco lleno, archivo de una versión más nueva), la aplicación sigue
+funcionando con una base en memoria y lo avisa.
 """
 
 from __future__ import annotations
@@ -26,20 +30,23 @@ from overlay_translator.core.capture import (
     LatestSlot,
     create_capture_backend,
 )
+from overlay_translator.core.database import Database, DatabaseError, default_database_path
+from overlay_translator.core.history import HistoryStore
 from overlay_translator.core.models import Frame, Region
 from overlay_translator.ocr import OcrResult, OcrWorker, create_ocr_engine
 from overlay_translator.translators import TranslationCache, create_translator
+from overlay_translator.translators.cache import DiskCache
 from overlay_translator.translators.worker import TranslatedResult, TranslationWorker
-from overlay_translator.ui.hotkey_dialog import ACTION_LABELS, HotkeyDialog
+from overlay_translator.ui.history_window import HistoryWindow
 from overlay_translator.ui.hotkeys import GlobalHotkeyManager
 from overlay_translator.ui.overlay_window import OverlayBlock, OverlayWindow, screen_mapper_from_qt
 from overlay_translator.ui.region_selector import RegionSelector
+from overlay_translator.ui.settings import ACTION_LABELS, SettingsDialog
 from overlay_translator.ui.slot_bridge import SlotBridge
-from overlay_translator.ui.translation_dialog import TranslationDialog
 from overlay_translator.ui.tray import DISPLAY_CHOICES, OCR_CHOICES, TrayMenu
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from overlay_translator.config.secrets import SecretStore
@@ -90,6 +97,7 @@ class AppController(QObject):
         translator_factory: TranslatorFactory | None = None,
         secrets: SecretStore | None = None,
         models_dir: Path | None = None,
+        database: Database | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -108,7 +116,13 @@ class AppController(QObject):
                 translation, secret_store, resolved_models_dir, progress
             )
         )
-        self._cache = TranslationCache(self._settings.translation.cache_size)
+        self._database_error: str | None = None
+        self._database = database or self._open_database()
+        self._cache = TranslationCache(
+            self._settings.translation.cache_size, disk=DiskCache(self._database)
+        )
+        self._history = HistoryStore(self._database)
+        self._history_window: HistoryWindow | None = None
 
         self._capture: CaptureWorker | None = None
         self._capture_backend: CaptureBackendName | None = None
@@ -160,6 +174,16 @@ class AppController(QObject):
         return self._cache
 
     @property
+    def history(self) -> HistoryStore:
+        """Historial de diálogos traducidos."""
+        return self._history
+
+    @property
+    def history_window(self) -> HistoryWindow | None:
+        """Ventana del historial, si ya se abrió alguna vez."""
+        return self._history_window
+
+    @property
     def last_result(self) -> OcrResult | None:
         """Último resultado de OCR mostrado."""
         return self._last_result.ocr if self._last_result is not None else None
@@ -181,6 +205,11 @@ class AppController(QObject):
                 "overlay-translator",
                 f"Pulsa {self._settings.hotkeys.select_region} para elegir la zona a traducir.",
             )
+        if self._database_error is not None:
+            self.tray.notify(
+                "El historial no se guardará",
+                f"{self._database_error}. La caché y el historial solo duran esta sesión.",
+            )
         self._diagnostics_timer.start()
 
     def shutdown(self) -> None:
@@ -191,7 +220,10 @@ class AppController(QObject):
         self.hotkeys.close()
         self.tray.hide()
         self.overlay.close()
+        if self._history_window is not None:
+            self._history_window.close()
         self._save()
+        self._database.close()
 
     # -------------------------------------------------------------- Acciones
     def handle_action(self, action: str) -> None:
@@ -201,6 +233,8 @@ class AppController(QObject):
                 self.selector.start()
             case "toggle_overlay":
                 self.set_overlay_visible(visible=not self.overlay.enabled)
+            case "show_history":
+                self.show_history()
             case "quit":
                 self.request_quit()
             case _:
@@ -276,49 +310,83 @@ class AppController(QObject):
         if self._ocr_results is not None:
             self._restart_translation(self._ocr_results)
 
-    def configure_translation(self) -> None:
-        """Abre el diálogo de idioma, claves y LLM."""
+    def show_history(self) -> None:
+        """Abre (o trae al frente) la ventana del historial."""
+        if self._history_window is None:
+            self._history_window = HistoryWindow(self._history)
+        self._history_window.present()
+
+    def clear_translation_cache(self) -> None:
+        """Vacía la caché de traducciones, en memoria y en disco."""
+        self._cache.clear()
+
+    def open_settings(self, tab: str = "appearance") -> None:
+        """Abre la ventana de ajustes. Los atajos globales se suspenden mientras tanto."""
+        self.hotkeys.unregister_all()
         stored = {name: self._has_secret(name) for name in SecretName}
-        dialog = TranslationDialog(self._settings.translation, stored)
+        dialog = SettingsDialog(
+            self._settings, stored, disk_cache_entries=self._cache.disk_size(), tab=tab
+        )
+
+        def clear_cache() -> None:
+            self.clear_translation_cache()
+            dialog.performance.set_disk_cache_entries(self._cache.disk_size())
+
+        dialog.performance.clear_cache_requested.connect(clear_cache)
         try:
-            accepted = dialog.exec() == TranslationDialog.DialogCode.Accepted
+            accepted = dialog.exec() == SettingsDialog.DialogCode.Accepted
             result = dialog.result_value() if accepted else None
         finally:
             dialog.deleteLater()
-        if result is None:
-            return
+        if result is not None:
+            self.apply_settings(result.settings, result.secrets)
+        self._register_hotkeys()
+
+    def apply_settings(
+        self, settings: AppSettings, secrets: Mapping[SecretName, str] | None = None
+    ) -> None:
+        """Guarda claves y ajustes y reinicia solo las etapas del pipeline que cambian.
+
+        La región no se toca: se elige con el selector, no desde los ajustes.
+        """
+        secrets_changed = self._store_secrets(secrets or {})
+        old = self._settings
+        capture = settings.capture.model_copy(update={"region": old.capture.region})
+        new = settings.model_copy(update={"capture": capture})
+        self._update_settings(new)
+        if new.translation.cache_size != old.translation.cache_size:
+            self._cache.resize(new.translation.cache_size)
+        region = capture.region
+        if new.capture != old.capture and region is not None:
+            self._start_capture(region, force=True)
+        elif new.ocr != old.ocr and self._frames is not None:
+            self._restart_ocr(self._frames)
+        elif (new.translation != old.translation or secrets_changed) and (
+            self._ocr_results is not None
+        ):
+            self._restart_translation(self._ocr_results)
+        self._render()
+
+    def _store_secrets(self, secrets: Mapping[SecretName, str]) -> bool:
+        """Guarda las claves que cambian; devuelve si alguna se guardó."""
         errors: list[str] = []
-        for name, value in result.secrets.items():
+        stored = False
+        for name, value in secrets.items():
             try:
                 self._secrets.set(name, value)
             except SecretStoreError as error:
                 errors.append(str(error))
+            else:
+                stored = True
         if errors:
             self.tray.notify("No se pudieron guardar las claves", "\n".join(errors))
-        if result.settings != self._settings.translation:
-            self.set_translation_settings(result.settings)
-        elif result.secrets and self._ocr_results is not None:
-            # Con una clave nueva el motor tiene que volver a crearse.
-            self._restart_translation(self._ocr_results)
+        return stored
 
     def _has_secret(self, name: SecretName) -> bool:
         try:
             return bool(self._secrets.get(name))
         except SecretStoreError:
             return False
-
-    def configure_hotkeys(self) -> None:
-        """Abre el diálogo de atajos. Los globales se suspenden mientras está abierto."""
-        self.hotkeys.unregister_all()
-        dialog = HotkeyDialog(self._settings.hotkeys)
-        try:
-            accepted = dialog.exec() == HotkeyDialog.DialogCode.Accepted
-            new_hotkeys = dialog.result_settings() if accepted else None
-        finally:
-            dialog.deleteLater()
-        if new_hotkeys is not None:
-            self._update_settings(self._settings.model_copy(update={"hotkeys": new_hotkeys}))
-        self._register_hotkeys()
 
     def request_quit(self) -> None:
         """Cierra la aplicación de forma ordenada."""
@@ -337,7 +405,8 @@ class AppController(QObject):
         self.tray.select_region_requested.connect(lambda: self.handle_action("select_region"))
         self.tray.toggle_overlay_requested.connect(lambda: self.handle_action("toggle_overlay"))
         self.tray.display_choice_selected.connect(self.set_display_choice)
-        self.tray.configure_hotkeys_requested.connect(self.configure_hotkeys)
+        self.tray.settings_requested.connect(self.open_settings)
+        self.tray.history_requested.connect(self.show_history)
         self.tray.diagnostics_toggled.connect(lambda on: self.set_diagnostics(enabled=bool(on)))
         self.tray.ocr_choice_selected.connect(self.set_ocr_choice)
         self.tray.furigana_toggled.connect(lambda on: self.set_furigana_filter(enabled=bool(on)))
@@ -345,8 +414,16 @@ class AppController(QObject):
             lambda on: self.set_match_text_colors(enabled=bool(on))
         )
         self.tray.translator_selected.connect(self.set_translator)
-        self.tray.configure_translation_requested.connect(self.configure_translation)
         self.tray.quit_requested.connect(self.request_quit)
+
+    def _open_database(self) -> Database:
+        path = default_database_path()
+        try:
+            return Database(path)
+        except DatabaseError as error:
+            logger.exception("Se usará una base en memoria")
+            self._database_error = str(error)
+            return Database(None)
 
     def _register_hotkeys(self) -> None:
         errors = self.hotkeys.register_all(self._settings.hotkeys.as_actions())
@@ -384,7 +461,7 @@ class AppController(QObject):
         return info.physical_region
 
     # ---------------------------------------------------------------- Pipeline
-    def _start_capture(self, region: Region) -> None:
+    def _start_capture(self, region: Region, *, force: bool = False) -> None:
         capture: CaptureSettings = self._settings.capture
         configured = self._backend_override or capture.backend
         backend = choose_backend(configured, region, self._primary_physical_region())
@@ -393,7 +470,8 @@ class AppController(QObject):
         self._render()
 
         worker = self._capture
-        if worker is not None and worker.is_alive() and backend == self._capture_backend:
+        reusable = worker is not None and worker.is_alive() and backend == self._capture_backend
+        if worker is not None and reusable and not force:
             worker.set_region(region)
             return
 
@@ -435,6 +513,7 @@ class AppController(QObject):
             translated,
             self._cache,
             context_lines=translation.context_lines,
+            history=self._history,
         )
         self._bridge = SlotBridge(translated, "translation-bridge", self)
         self._bridge.item_ready.connect(self._on_translated)
@@ -470,8 +549,13 @@ class AppController(QObject):
         self._capture_backend = None
 
     def _on_translated(self, item: object) -> None:
+        if not isinstance(item, TranslatedResult):
+            return
+        window = self._history_window
+        if item.recorded and window is not None and window.isVisible():
+            window.add_entries(item.recorded)
         capture = self._capture
-        if not isinstance(item, TranslatedResult) or capture is None:
+        if capture is None:
             return
         # Un resultado de la región anterior puede llegar justo tras cambiarla.
         if item.ocr.region != capture.region:

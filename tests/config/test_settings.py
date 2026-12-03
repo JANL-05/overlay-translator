@@ -35,6 +35,7 @@ def test_defaults() -> None:
     assert settings.hotkeys.as_actions() == {
         "select_region": "Ctrl+Alt+R",
         "toggle_overlay": "Ctrl+Alt+T",
+        "show_history": "Ctrl+Alt+H",
         "quit": "Ctrl+Alt+Q",
     }
     assert settings.overlay.display_mode is DisplayMode.SUBTITLE
