@@ -6,6 +6,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
 ### Added
 
 - **Ventana principal** al abrir la aplicación, con todas las opciones del menú de la bandeja: estado y región, seleccionar región, mostrar overlay, modo de visualización, motor OCR, traducción, furigana, colores, diagnóstico, historial, ajustes, aviso de nueva versión y salir. Bandeja y ventana se mantienen sincronizadas.
@@ -152,7 +154,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/JANL-05/overlay-translator/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JANL-05/overlay-translator/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/JANL-05/overlay-translator/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/JANL-05/overlay-translator/compare/v0.4.0...v0.5.0
