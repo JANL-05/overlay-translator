@@ -449,10 +449,19 @@ class GlossaryStore:
             ]
         )
 
-    def import_terms(self, name: str, terms: Sequence[GlossaryTerm]) -> int:
-        """Añade o actualiza varios términos en una sola transacción."""
+    def import_terms(
+        self, name: str, terms: Sequence[GlossaryTerm], *, overwrite: bool = True
+    ) -> int:
+        """Añade o actualiza varios términos en una sola transacción.
+
+        Con ``overwrite=False`` los términos que ya existen se conservan tal cual
+        (las correcciones del usuario ganan a una importación). Devuelve cuántos
+        términos se escribieron.
+        """
         existing = {term.source.casefold(): term.source for term in self.terms(name)}
         latest = {term.source.casefold(): clean_term(term) for term in terms}
+        if not overwrite:
+            latest = {key: term for key, term in latest.items() if key not in existing}
         statements: list[_Statement] = []
         for key, term in latest.items():
             old = existing.get(key)

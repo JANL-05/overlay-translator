@@ -140,6 +140,7 @@ Un glosario fija cómo se traducen los nombres y términos de un juego: que 「�
 - **Editar…** (o **Glosarios…** en la bandeja) abre la lista de términos: original, traducción y una nota opcional («protagonista», «ciudad») que ayuda al LLM.
 - En el **Historial**, selecciona una frase y pulsa **Añadir al glosario…**: el término llega prerrellenado; recórtalo para dejar solo el nombre.
 - **Sugerencias…** propone términos sacados del historial: nombres antes de さん, くん, 様…, nombres que aparecen solos como hablante y palabras en katakana repetidas. Cada una muestra una frase de ejemplo con su traducción para que elijas la forma correcta. Lo que no te sirva, márcalo con **Ignorar** y no volverá a salir en ese glosario.
+- **Importar de VNDB…** busca el juego en [VNDB](https://vndb.org) por su título (romaji, inglés o japonés) y trae los nombres de sus personajes: nombre completo, apellido, nombre y alias. Marca los que quieras, elige el glosario (por defecto, uno con el título del juego) y pulsa **Importar**. Los términos que ya tenías se conservan salvo que marques **Sobrescribir**. Después puedes exportarlo a CSV como cualquier otro glosario. Necesita conexión a internet; solo se envía el texto de búsqueda. Datos de VNDB bajo licencia [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Importar CSV…** / **Exportar CSV…**: columnas `original`, `traduccion`, `nota` (la cabecera es opcional). Desde Excel, guarda como *CSV UTF-8*.
 
 Cómo lo usa cada motor: el **LLM** recibe los términos de la frase en sus instrucciones; **DeepL** y **Google** los mantienen sin traducir dentro de la frase; **NLLB** los sustituye en el texto original (funciona bien con nombres propios). Al editar el glosario, lo que hay en pantalla se vuelve a traducir.
@@ -258,7 +259,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 | `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
-| `1.2.0` | Glosarios por juego (manual, historial, CSV y sugerencias) | 🚧 |
+| `1.2.0` | Glosarios por juego (manual, historial, CSV, sugerencias y VNDB) | 🚧 |
 
 ## Licencia
 
