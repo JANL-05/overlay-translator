@@ -14,6 +14,7 @@ from overlay_translator.core.glossary import Glossary, GlossaryTerm
 from overlay_translator.core.history import HistoryStore
 from overlay_translator.translators.base import TranslationError, TranslatorUnavailableError
 from overlay_translator.translators.cache import TranslationCache
+from overlay_translator.translators.pivot import PivotTranslator
 from overlay_translator.translators.worker import TranslatedResult, TranslationWorker
 from tests.fakes import FakeTranslator, ocr_result
 
@@ -366,3 +367,23 @@ def test_glossary_terms_reach_engine_and_change_cache_key(
     # Solo se retraduce la frase con el término; «はい» sigue en caché.
     assert second.translations == ("[es] Sakuraが来た", "[es] はい")
     assert translator.calls[-1][0] == ["Sakuraが来た"]
+
+
+def test_pivot_intermediate_is_recorded(make_pipeline: Callable[..., Pipeline]) -> None:
+    db = Database(None)
+    history = HistoryStore(db)
+    cache = TranslationCache()
+    first = FakeTranslator()
+    first.cache_key = "fake:ja>en"
+    translator = PivotTranslator(first, FakeTranslator())
+    try:
+        pipeline = make_pipeline(translator, cache=cache, history=history)
+        pipeline.source.put(ocr_result("はい"))
+        result = pipeline.until(lambda r: r.complete)
+
+        assert result.translations == ("[es] [es] はい",)
+        assert result.engine == "Fake → Fake"
+        assert [(e.source, e.pivot) for e in result.recorded] == [("はい", "[es] はい")]
+        assert cache.peek("fake:ja>en", "はい") == "[es] はい"
+    finally:
+        db.close()

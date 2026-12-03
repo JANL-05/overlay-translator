@@ -1,4 +1,4 @@
-"""Pestaña «Traducción»: motor, idioma, claves de API y servidor LLM.
+"""Pestaña «Traducción»: motor, idioma, traducción en dos pasos, claves y servidor LLM.
 
 Las claves nunca se muestran ni se guardan en ``settings.json``: la pestaña solo
 indica si hay una guardada, y el controlador las escribe en el Administrador de
@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -45,6 +46,11 @@ SECRET_LABELS: Final[dict[SecretName, str]] = {
     SecretName.GOOGLE: "Clave de Google Cloud",
     SecretName.LLM: "Clave del LLM",
 }
+PIVOT_HINT: Final = (
+    "El primer motor traduce del japonés al inglés y el de arriba, del inglés al "
+    "idioma de destino. Úsalo para aprovechar el motor más fuerte en japonés "
+    "(un LLM, DeepL) aunque otro dé mejor español."
+)
 STORED_PLACEHOLDER: Final = "guardada · escribe para sustituirla"
 EMPTY_PLACEHOLDER: Final = "sin clave"
 
@@ -139,9 +145,61 @@ class TranslationPage(QWidget):
 
         layout = QVBoxLayout(self)
         layout.addLayout(general)
+        layout.addWidget(self._build_pivot_box(current))
         layout.addWidget(keys_box)
         layout.addWidget(self._build_llm_box(current.llm))
         layout.addStretch(1)
+
+    def _build_pivot_box(self, current: TranslationSettings) -> QGroupBox:
+        box = QGroupBox("Traducción en dos pasos", self)
+        form = QFormLayout(box)
+        pivot = LANGUAGES[current.pivot.language].label.lower()
+        self.pivot_check = QCheckBox(f"Pasar por el {pivot}", box)
+        self.pivot_check.setChecked(current.pivot.enabled)
+        self.pivot_engine_combo = QComboBox(box)
+        for engine, label in TRANSLATION_CHOICES:
+            if engine is not TranslatorName.OFF:
+                self.pivot_engine_combo.addItem(label, engine.value)
+        self.pivot_engine_combo.setCurrentIndex(
+            max(self.pivot_engine_combo.findData(current.pivot.engine.value), 0)
+        )
+        hint = QLabel(PIVOT_HINT, box)
+        hint.setWordWrap(True)
+        self.pivot_warning = QLabel(box)
+        self.pivot_warning.setWordWrap(True)
+        form.addRow(self.pivot_check)
+        form.addRow(f"Primer paso (japonés → {pivot})", self.pivot_engine_combo)
+        form.addRow(hint)
+        form.addRow(self.pivot_warning)
+        self.pivot_check.toggled.connect(self._update_pivot)
+        self.pivot_engine_combo.currentIndexChanged.connect(self._update_pivot)
+        self.engine_combo.currentIndexChanged.connect(self._update_pivot)
+        self.target_combo.currentIndexChanged.connect(self._update_pivot)
+        self._update_pivot()
+        return box
+
+    def _update_pivot(self, *_args: object) -> None:
+        enabled = self.pivot_check.isChecked()
+        self.pivot_engine_combo.setEnabled(enabled)
+        self.pivot_warning.setText(self.pivot_warning_text() if enabled else "")
+
+    def pivot_warning_text(self) -> str:
+        """Aviso sobre la combinación elegida para los dos pasos (vacío si es razonable)."""
+        first = TranslatorName(str(self.pivot_engine_combo.currentData()))
+        second = TranslatorName(str(self.engine_combo.currentData()))
+        pivot = self._current.pivot.language
+        if second is TranslatorName.OFF:
+            return "Con la traducción desactivada no se usa ningún paso."
+        if str(self.target_combo.currentData()) == pivot:
+            return "El destino ya es el idioma intermedio: se traducirá en un solo paso."
+        if first is TranslatorName.NLLB and second is TranslatorName.NLLB:
+            return "⚠ NLLB en los dos pasos no funciona: cargaría el modelo dos veces."
+        if first is second:
+            return (
+                "El mismo motor en los dos pasos rara vez mejora la traducción "
+                "y gasta el doble de cuota o de tiempo."
+            )
+        return ""
 
     def _build_llm_box(self, current: LlmSettings) -> QGroupBox:
         llm_box = QGroupBox("LLM compatible con OpenAI", self)
@@ -188,6 +246,11 @@ class TranslationPage(QWidget):
             "target_language": str(self.target_combo.currentData()),
             "context_lines": self.context_spin.value(),
             "llm": self._current.llm.model_dump() | llm,
+            "pivot": self._current.pivot.model_dump()
+            | {
+                "enabled": self.pivot_check.isChecked(),
+                "engine": TranslatorName(str(self.pivot_engine_combo.currentData())),
+            },
         }
 
     def secret_changes(self) -> dict[SecretName, str]:

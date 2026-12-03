@@ -195,6 +195,29 @@ class LlmSettings(_Section):
         return value.strip()
 
 
+class PivotSettings(_Section):
+    """Traducción en dos pasos a través de un idioma intermedio (por defecto, inglés).
+
+    El primer paso (``engine``) traduce del idioma de origen al intermedio y el
+    motor principal de :class:`TranslationSettings`, del intermedio al de destino.
+    Sirve para usar el motor más fuerte en japonés → inglés aunque sea flojo en
+    español, o para pares que un motor no cubre bien directamente.
+    """
+
+    enabled: bool = False
+    engine: TranslatorName = TranslatorName.LLM
+    """Motor del primer paso (origen → idioma intermedio)."""
+    language: str = "en"
+
+    @field_validator("language")
+    @classmethod
+    def _check_language(cls, value: str) -> str:
+        if value not in LANGUAGES:
+            msg = f"idioma no admitido {value!r}; usa uno de {sorted(LANGUAGES)}"
+            raise ValueError(msg)
+        return value
+
+
 class TranslationSettings(_Section):
     """Motor de traducción, idiomas y caché."""
 
@@ -207,6 +230,16 @@ class TranslationSettings(_Section):
     cache_size: Annotated[int, Field(ge=0, le=100_000)] = 5000
     nllb_threads: Annotated[int, Field(ge=1, le=16)] = 2
     llm: LlmSettings = LlmSettings()
+    pivot: PivotSettings = PivotSettings()
+
+    @property
+    def uses_pivot(self) -> bool:
+        """El pivote está activado y tiene sentido (el intermedio no es origen ni destino)."""
+        return (
+            self.pivot.enabled
+            and self.engine is not TranslatorName.OFF
+            and self.pivot.language not in {self.source_language, self.target_language}
+        )
 
     @field_validator("source_language", "target_language")
     @classmethod

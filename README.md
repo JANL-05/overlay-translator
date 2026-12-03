@@ -192,6 +192,16 @@ ollama pull qwen3:8b
 
 Después, en **Configurar traducción…**, elige el preajuste *Ollama (local)* y escribe el modelo (`qwen3:8b`). La primera petición tarda mientras Ollama carga el modelo en memoria. Ten en cuenta que un LLM local compite con el juego por la GPU.
 
+#### Traducción en dos pasos
+
+Muchos motores traducen japonés → inglés mucho mejor que japonés → español, y casi cualquiera hace bien inglés → español. En **Configurar traducción…**, marca **Pasar por el inglés** y elige el motor del primer paso. El motor principal traduce entonces del inglés al idioma de destino. Por ejemplo, un LLM (o DeepL) para el japonés y Google o NLLB para el español.
+
+- El inglés intermedio aparece en el **Historial** (columna *Intermedia*) y también se puede buscar.
+- El glosario se respeta en los dos pasos.
+- El inglés se guarda en la caché, así que cambiar el segundo motor no repite el primero.
+- Cada frase nueva espera a los dos motores, uno detrás de otro, y gasta cuota en ambos si son de pago. Las frases repetidas salen de la caché al instante.
+- NLLB no se puede usar en los dos pasos, porque cargaría el modelo dos veces.
+
 Las traducciones se guardan en una caché en memoria y en disco: un texto repetido se muestra al instante, también tras reiniciar la aplicación, y no gasta cuota. La caché, el historial y los glosarios están en `%LOCALAPPDATA%\overlay-translator\data.sqlite3`; para borrar la caché usa **Ajustes… → Rendimiento**.
 
 ## Desarrollo
@@ -259,7 +269,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 | `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
-| `1.2.0` | Glosarios por juego (manual, historial, CSV, sugerencias y VNDB) | 🚧 |
+| `1.2.0` | Glosarios por juego (manual, historial, CSV, sugerencias y VNDB) y traducción en dos pasos | 🚧 |
 
 ## Licencia
 

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
     from overlay_translator.core.glossary import GlossaryTerm
+    from overlay_translator.translators.cache import TranslationCache
 
 
 class TranslationError(RuntimeError):
@@ -72,6 +73,21 @@ class Translator(ABC):
             msg = f"{self.name} devolvió {len(result)} traducciones para {len(texts)} textos"
             raise TranslationError(msg)
         return result
+
+    def bind_cache(self, cache: TranslationCache) -> None:  # noqa: B027 - opcional
+        """Recibe la caché del hilo de traducción. Por defecto no la usa.
+
+        El motor de dos pasos guarda en ella el resultado del primero, para que un
+        cambio en el segundo motor no obligue a repetir (y pagar) el primero.
+        """
+
+    def intermediate(self, text: str, terms: Sequence[GlossaryTerm] = ()) -> str | None:
+        """Traducción intermedia de ``text`` si el motor la tiene; ``None`` si no hay.
+
+        Solo la da el motor de dos pasos; se guarda en el historial junto a la final.
+        """
+        del text, terms
+        return None
 
     async def prepare(self) -> None:  # noqa: B027 - opcional en las subclases
         """Deja el motor listo (descarga o carga de modelos). Por defecto no hace nada.

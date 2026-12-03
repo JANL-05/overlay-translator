@@ -11,7 +11,12 @@ from PySide6.QtWidgets import QMessageBox
 
 from overlay_translator.core.database import Database
 from overlay_translator.core.history import HistoryStore
-from overlay_translator.ui.history_window import MAX_ROWS, HistoryModel, HistoryWindow
+from overlay_translator.ui.history_window import (
+    MAX_ROWS,
+    PIVOT_COLUMN,
+    HistoryModel,
+    HistoryWindow,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -34,6 +39,28 @@ def window(qtbot: QtBot, store: HistoryStore) -> HistoryWindow:
     qtbot.addWidget(widget)
     widget.present()
     return widget
+
+
+def test_pivot_column_only_when_needed(
+    qtbot: QtBot, window: HistoryWindow, store: HistoryStore
+) -> None:
+    assert window.table.isColumnHidden(PIVOT_COLUMN)
+
+    window.add_entries(store.add([("鳥です", "Es un pájaro")], "LLM → DeepL", {"鳥です": "A bird"}))
+
+    model = window.model
+    assert not window.table.isColumnHidden(PIVOT_COLUMN)
+    assert model.data(model.index(2, PIVOT_COLUMN)) == "A bird"
+    assert model.data(model.index(0, PIVOT_COLUMN)) == ""
+    tooltip = model.data(model.index(2, 2), Qt.ItemDataRole.ToolTipRole)
+    assert tooltip == "Es un pájaro\n\nIntermedia: A bird"
+    assert model.headerData(PIVOT_COLUMN, Qt.Orientation.Horizontal) == "Intermedia"
+
+    window.search_edit.setText("bird")
+    window.reload()
+    assert [entry.source for entry in model.entries] == ["鳥です"]
+    window.add_entries(store.add([("魚", "pez")], "DeepL"))
+    assert len(model.entries) == 1
 
 
 def test_present_loads_entries_in_order(window: HistoryWindow) -> None:

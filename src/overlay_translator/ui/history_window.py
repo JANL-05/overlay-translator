@@ -55,13 +55,31 @@ logger = logging.getLogger(__name__)
 
 MAX_ROWS: Final = 1000
 SEARCH_DELAY_MS: Final = 250
-COLUMNS: Final = ("Hora", "Original", "Traducción")
+COLUMNS: Final = ("Hora", "Original", "Traducción", "Intermedia")
+PIVOT_COLUMN: Final = 3
+"""Traducción intermedia; solo se muestra si alguna fila la tiene."""
 
 type _Index = QModelIndex | QPersistentModelIndex
 
 
+def _cell(entry: HistoryEntry, column: int, *, tooltip: bool) -> str:
+    match column:
+        case 0:
+            if tooltip:
+                return f"{entry.timestamp:%Y-%m-%d %H:%M:%S} · {entry.engine}"
+            return f"{entry.timestamp:%H:%M}"
+        case 1:
+            return entry.source
+        case 2:
+            if tooltip and entry.pivot:
+                return f"{entry.translation}\n\nIntermedia: {entry.pivot}"
+            return entry.translation
+        case _:
+            return entry.pivot or ""
+
+
 class HistoryModel(QAbstractTableModel):
-    """Entradas del historial como tabla de tres columnas."""
+    """Entradas del historial: hora, original, traducción e intermedia."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -79,7 +97,7 @@ class HistoryModel(QAbstractTableModel):
         return len(self._entries)
 
     def columnCount(self, parent: _Index | None = None) -> int:  # noqa: N802 - API de Qt
-        """Tres columnas: hora, original y traducción."""
+        """Hora, original, traducción e intermedia."""
         if parent is not None and parent.isValid():
             return 0
         return len(COLUMNS)
@@ -91,16 +109,16 @@ class HistoryModel(QAbstractTableModel):
             Qt.ItemDataRole.ToolTipRole,
         }:
             return None
-        entry = self._entries[index.row()]
-        match index.column():
-            case 0:
-                if role == Qt.ItemDataRole.ToolTipRole:
-                    return f"{entry.timestamp:%Y-%m-%d %H:%M:%S} · {entry.engine}"
-                return f"{entry.timestamp:%H:%M}"
-            case 1:
-                return entry.source
-            case _:
-                return entry.translation
+        return _cell(
+            self._entries[index.row()],
+            index.column(),
+            tooltip=role == Qt.ItemDataRole.ToolTipRole,
+        )
+
+    @property
+    def has_pivot(self) -> bool:
+        """Alguna fila se tradujo en dos pasos."""
+        return any(entry.pivot for entry in self._entries)
 
     def headerData(  # noqa: N802 - API de Qt
         self,
@@ -157,16 +175,7 @@ class HistoryWindow(QWidget):
         self.search_edit.textChanged.connect(lambda _text: self._search_timer.start())
 
         self.model = HistoryModel(self)
-        self.table = QTableView(self)
-        self.table.setModel(self.model)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setWordWrap(True)
-        self.table.verticalHeader().setVisible(False)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table = self._build_table()
 
         self.status_label = QLabel(self)
         self.on_top_check = QCheckBox("Siempre encima", self)
@@ -197,6 +206,20 @@ class HistoryWindow(QWidget):
         layout.addWidget(self.table, 1)
         layout.addLayout(buttons)
 
+    def _build_table(self) -> QTableView:
+        table = QTableView(self)
+        table.setModel(self.model)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setWordWrap(True)
+        table.verticalHeader().setVisible(False)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        for column in range(1, len(COLUMNS)):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        table.setColumnHidden(PIVOT_COLUMN, True)
+        table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        return table
+
     @property
     def query(self) -> str:
         """Texto de búsqueda actual."""
@@ -223,6 +246,7 @@ class HistoryWindow(QWidget):
             if not query
             or query in entry.source.casefold()
             or query in entry.translation.casefold()
+            or query in (entry.pivot or "").casefold()
         ]
         if not matching:
             return
@@ -291,6 +315,10 @@ class HistoryWindow(QWidget):
         self._update_status()
 
     def _update_status(self) -> None:
+        self.table.setColumnHidden(PIVOT_COLUMN, not self.model.has_pivot)
+        self._update_count()
+
+    def _update_count(self) -> None:
         shown = self.model.rowCount()
         suffix = f" que contienen «{self.query}»" if self.query else ""
         self.status_label.setText(f"{shown} frases{suffix}")
