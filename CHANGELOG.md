@@ -6,6 +6,30 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+### Added
+
+- Reconocimiento de texto japonés con RapidOCR y modelos PP-OCRv6: `small` incluido en el paquete (por defecto) y `medium` descargado bajo demanda, con verificación SHA256.
+- Motor alternativo Windows OCR (requiere el paquete de idioma japonés de Windows).
+- Lectura de diálogos horizontales, menús, texto vertical (columnas de derecha a izquierda) y filtro de furigana desactivable.
+- Agrupación de líneas en bloques y orden de lectura estable aunque las cajas se muevan algún píxel.
+- Preprocesamiento opcional (escalado, escala de grises, binarización Otsu o adaptativa), desactivado por defecto.
+- Hilo `OcrWorker` que solo publica cuando cambia el texto, con estadísticas de latencia (p50/p95) en el diagnóstico.
+- Submenú **Motor OCR** en la bandeja y sección `ocr` en la configuración.
+- El nombre de quien habla en una novela visual se reconoce como un bloque aparte del diálogo (también etiquetas como `【村長】` o `村長：` y frases que abren comillas).
+- Opción **Copiar colores del texto original** (activada por defecto): en el modo sobre el texto, cada bloque usa el color de letra y de fondo del original, estimados de la captura.
+- ADR-0004 sobre la elección del motor OCR.
+
+### Changed
+
+- El overlay muestra ahora el texto japonés reconocido, a la espera del módulo de traducción.
+- `FrameBridge` se sustituye por `SlotBridge`, genérico para cualquier etapa del pipeline.
+
+### Fixed
+
+- En el modo «Sobre el texto original», los bloques cercanos (como el nombre de quien habla y el diálogo en una novela visual) ya no se superponen: los bloques estrechos se ensanchan en vez de partirse en líneas y, si aun así chocan, se separan. El margen interior se adapta al tamaño del texto para que la letra no quede diminuta.
+
 ## [0.3.0] - 2026-12-02
 
 ### Added
@@ -48,7 +72,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/JANL-05/overlay-translator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JANL-05/overlay-translator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JANL-05/overlay-translator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JANL-05/overlay-translator/releases/tag/v0.1.0

@@ -43,6 +43,39 @@ class SubtitlePosition(StrEnum):
     ABOVE = "above"
 
 
+class OcrEngineName(StrEnum):
+    """Motor de reconocimiento de texto."""
+
+    RAPIDOCR = "rapidocr"
+    """PP-OCRv6 sobre onnxruntime: sin conexión, preciso con japonés y texto vertical."""
+    WINDOWS = "windows"
+    """OCR integrado de Windows: ligero, requiere el paquete de idioma japonés."""
+
+
+class OcrModelSize(StrEnum):
+    """Tamaño del modelo PP-OCRv6 (``tiny`` no reconoce japonés y no se ofrece)."""
+
+    SMALL = "small"
+    """Incluido en el paquete de RapidOCR (~31 MB): rápido, uso por defecto."""
+    MEDIUM = "medium"
+    """Más preciso con kanji poco comunes; se descarga la primera vez que se elige."""
+
+
+class OcrDevice(StrEnum):
+    """Dónde se ejecuta la inferencia de RapidOCR."""
+
+    CPU = "cpu"
+    DIRECTML = "directml"
+
+
+class BinarizeMode(StrEnum):
+    """Binarización opcional antes del OCR."""
+
+    NONE = "none"
+    OTSU = "otsu"
+    ADAPTIVE = "adaptive"
+
+
 class _Section(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -85,6 +118,8 @@ class OverlaySettings(_Section):
     background_opacity: Annotated[float, Field(ge=0.0, le=1.0)] = 0.75
     padding_px: Annotated[int, Field(ge=0, le=64)] = 10
     corner_radius_px: Annotated[int, Field(ge=0, le=64)] = 8
+    match_text_colors: bool = True
+    """En el modo sobre el texto, copiar los colores de letra y fondo del original."""
     show_diagnostics: bool = True
 
     @field_validator("text_color", "background_color")
@@ -106,12 +141,37 @@ class CaptureSettings(_Section):
     region: Region | None = None
 
 
+class OcrSettings(_Section):
+    """Reconocimiento de texto y preprocesamiento."""
+
+    engine: OcrEngineName = OcrEngineName.RAPIDOCR
+    model: OcrModelSize = OcrModelSize.SMALL
+    device: OcrDevice = OcrDevice.CPU
+    threads: Annotated[int, Field(ge=1, le=16)] = 2
+    """Hilos de CPU para la inferencia: pocos para no competir con el juego."""
+    min_score: Annotated[float, Field(ge=0.0, le=1.0)] = 0.5
+    filter_furigana: bool = True
+    upscale: Annotated[float, Field(ge=1.0, le=4.0)] = 1.0
+    grayscale: bool = False
+    binarize: BinarizeMode = BinarizeMode.NONE
+
+
 class AppSettings(_Section):
     """Configuración completa."""
 
     hotkeys: HotkeySettings = HotkeySettings()
     overlay: OverlaySettings = OverlaySettings()
     capture: CaptureSettings = CaptureSettings()
+    ocr: OcrSettings = OcrSettings()
+
+
+def default_models_dir() -> Path:
+    """Carpeta donde se descargan los modelos que no vienen incluidos.
+
+    Los modelos nunca se versionan ni se empaquetan con la aplicación: así no se
+    redistribuyen pesos con licencias restrictivas y el instalador sigue ligero.
+    """
+    return Path(platformdirs.user_data_dir(APP_NAME, appauthor=False)) / "models"
 
 
 def default_settings_path() -> Path:

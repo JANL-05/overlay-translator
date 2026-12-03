@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** pre-alfa (`v0.3.0`). Listos el setup del repositorio, la captura de pantalla y el overlay con selector de región y atajos. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** pre-alfa (`v0.4.0`). Listos el setup del repositorio, la captura de pantalla, el overlay con selector de región y atajos, y el OCR de japonés. Por ahora el overlay muestra el texto reconocido, todavía sin traducir. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -72,6 +72,26 @@ La aplicación vive en la **bandeja del sistema** (icono 訳). Desde ella o con 
 
 Los atajos se cambian en **Configurar atajos…** y el modo de visualización (subtítulo debajo, subtítulo encima o sobre el texto original) en **Modo de visualización**. La configuración se guarda en `%APPDATA%\overlay-translator\settings.json`.
 
+### Motor OCR
+
+En la bandeja, **Motor OCR** permite elegir:
+
+| Opción | Cuándo usarla |
+|---|---|
+| RapidOCR rápido (PP-OCRv6 small) | Por defecto. Incluido en el paquete, lee texto horizontal y vertical. |
+| RapidOCR preciso (PP-OCRv6 medium) | Fuentes pequeñas o muy estilizadas. Se descarga la primera vez (unos 80 MB) en `%LOCALAPPDATA%\overlay-translator\models`. |
+| Windows OCR | Equipos muy modestos. No lee texto vertical. |
+
+Windows OCR necesita el paquete de reconocimiento japonés. Para instalarlo, abre PowerShell **como administrador**:
+
+```powershell
+Add-WindowsCapability -Online -Name "Language.OCR~~~ja-JP~0.0.1.0"
+```
+
+La opción **Filtrar furigana** quita la lectura en kana que aparece sobre los kanji para que no se mezcle con el texto principal.
+
+En el modo **Sobre el texto original**, **Copiar colores del texto original** (en *Modo de visualización*) pinta cada bloque con el color de letra y de fondo del juego, de modo que el nombre de un personaje conserva su color y el texto se integra en la caja de diálogo.
+
 ## Desarrollo
 
 Requisitos: [Git](https://git-scm.com/), [uv](https://docs.astral.sh/uv/) y [GitHub CLI](https://cli.github.com/). uv instala automáticamente Python 3.12 para el proyecto.
@@ -116,7 +136,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.1.0` | Setup del repositorio, CI y calidad | ✅ |
 | `0.2.0` | Módulo 1: captura de pantalla ultrarrápida ([benchmarks](docs/benchmarks.md)) | ✅ |
 | `0.3.0` | Módulo 2: overlay click-through y selector de región | ✅ |
-| `0.4.0` | Módulo 3: OCR y preprocesamiento | ⏳ |
+| `0.4.0` | Módulo 3: OCR y preprocesamiento | ✅ |
 | `0.5.0` | Módulo 4: traducción asíncrona con caché | ⏳ |
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ⏳ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ⏳ |

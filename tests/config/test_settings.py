@@ -12,8 +12,12 @@ from overlay_translator.config.settings import (
     AppSettings,
     DisplayMode,
     HotkeySettings,
+    OcrDevice,
+    OcrEngineName,
+    OcrModelSize,
     OverlaySettings,
     SettingsStore,
+    default_models_dir,
     default_settings_path,
 )
 from overlay_translator.core.models import Region
@@ -110,3 +114,24 @@ def test_invalid_region_is_rejected(tmp_path: Path) -> None:
     payload = {"capture": {"region": {"left": 0, "top": 0, "width": 0, "height": 5}}}
     path.write_text(json.dumps(payload))
     assert SettingsStore(path).load().capture.region is None
+
+
+def test_ocr_defaults() -> None:
+    ocr = AppSettings().ocr
+    assert ocr.engine is OcrEngineName.RAPIDOCR
+    assert ocr.model is OcrModelSize.SMALL
+    assert ocr.device is OcrDevice.CPU
+    assert ocr.threads == 2
+    assert ocr.filter_furigana is True
+    assert AppSettings().overlay.match_text_colors is True
+
+
+def test_ocr_settings_validated(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"ocr": {"model": "huge"}}))
+    assert SettingsStore(path).load().ocr == AppSettings().ocr
+
+
+def test_models_dir_is_in_user_data_dir() -> None:
+    assert default_models_dir().name == "models"
+    assert default_models_dir().parent.name == "overlay-translator"

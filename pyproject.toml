@@ -30,9 +30,18 @@ dependencies = [
     "dxcam[winrt]>=0.3 ; sys_platform == 'win32'",
     "mss>=10.2",
     "numpy>=2.1",
+    "onnxruntime>=1.20",
+    "opencv-python-headless>=4.10",
     "platformdirs>=4.3",
     "pydantic>=2.10",
     "pyside6-essentials>=6.8",
+    "rapidocr>=3.10",
+    "winrt-runtime>=3.2 ; sys_platform == 'win32'",
+    "winrt-windows-foundation>=3.2 ; sys_platform == 'win32'",
+    "winrt-windows-globalization>=3.2 ; sys_platform == 'win32'",
+    "winrt-windows-graphics-imaging>=3.2 ; sys_platform == 'win32'",
+    "winrt-windows-media-ocr>=3.2 ; sys_platform == 'win32'",
+    "winrt-windows-storage-streams>=3.2 ; sys_platform == 'win32'",
     "xxhash>=3.5",
 ]
 
@@ -92,6 +101,8 @@ select = [
 ignore = [
     "PLR0913",  # muchos argumentos: habitual en constructores de motores
 ]
+# Puntuación japonesa de ancho completo: el OCR la reconoce y el código la trata a propósito.
+allowed-confusables = ["（", "）", "，", "．", "！", "？", "：", "〔", "〕"]
 
 [tool.ruff.lint.flake8-type-checking]
 # pydantic necesita los tipos de los campos en tiempo de ejecución para validar.
