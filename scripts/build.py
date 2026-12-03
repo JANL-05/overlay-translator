@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
@@ -366,8 +367,20 @@ def build(args: argparse.Namespace) -> list[Path]:
     return outputs
 
 
+def use_utf8_output() -> None:
+    """Escribe la salida en UTF-8 aunque la consola o la tubería no lo sean.
+
+    En el CI la salida va a una tubería y Python usa la página de códigos de
+    Windows (cp1252), que no puede escribir el japonés de la prueba de humo.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Punto de entrada."""
+    use_utf8_output()
     args = build_parser().parse_args(argv)
     try:
         outputs = build(args)
