@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from overlay_translator import __version__
 from overlay_translator.config.settings import SettingsStore
+from overlay_translator.ui.activation import ActivationServer, request_activation
 from overlay_translator.ui.controller import AppController
 from overlay_translator.utils.instance import SingleInstance
 
@@ -35,6 +36,8 @@ class GuiOptions:
 
     settings_path: Path | None = None
     capture_backend: CaptureBackendName | None = None
+    minimized: bool = False
+    """Arrancar solo en la bandeja, sin abrir la ventana principal."""
 
 
 def run_app(options: GuiOptions) -> int:
@@ -50,12 +53,15 @@ def run_app(options: GuiOptions) -> int:
         raise TypeError(msg)
     app.setApplicationName("overlay-translator")
     app.setApplicationVersion(__version__)
-    # Sin ventana principal: cerrar un diálogo no debe terminar la aplicación.
+    # La aplicación vive en la bandeja: cerrar la ventana principal o un diálogo no
+    # debe terminarla. Se sale con «Salir».
     app.setQuitOnLastWindowClosed(False)
 
     instance = SingleInstance()
     if not instance.acquire():
         logger.info("Ya hay otra instancia en ejecución")
+        if request_activation():
+            return 0
         QMessageBox.information(
             None,
             "Overlay Translator",
@@ -72,13 +78,17 @@ def _run_controller(app: QApplication, options: GuiOptions) -> int:
     logger.info("Configuración en %s", store.path)
     controller = AppController(store, backend_override=options.capture_backend)
     app.aboutToQuit.connect(controller.shutdown)
+    activation = ActivationServer(parent=controller)
+    activation.activation_requested.connect(controller.show_main_window)
+    activation.listen()
+    app.aboutToQuit.connect(activation.close)
 
     previous_handler = signal.signal(signal.SIGINT, lambda *_: app.quit())
     wakeup = QTimer()
     wakeup.timeout.connect(lambda: None)
     wakeup.start(_SIGNAL_WAKEUP_MS)
     try:
-        controller.start()
+        controller.start(show_window=not options.minimized)
         return app.exec()
     finally:
         wakeup.stop()
