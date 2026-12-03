@@ -33,10 +33,21 @@ def test_translation_choice_emits_engine(qtbot: QtBot) -> None:
     assert signal.args == ["llm"]
 
 
-def test_configure_translation_signal(qtbot: QtBot) -> None:
+def test_settings_actions_open_tabs(qtbot: QtBot) -> None:
     tray = TrayMenu(AppSettings())
-    with qtbot.waitSignal(tray.configure_translation_requested):
+    with qtbot.waitSignal(tray.settings_requested) as signal:
         tray.translation_settings_action.trigger()
+    assert signal.args == ["translation"]
+    with qtbot.waitSignal(tray.settings_requested) as signal:
+        tray.settings_action.trigger()
+    assert signal.args == ["appearance"]
+
+
+def test_history_action_shows_hotkey(qtbot: QtBot) -> None:
+    tray = TrayMenu(AppSettings())
+    assert tray.history_action.text().endswith("Ctrl+Alt+H")
+    with qtbot.waitSignal(tray.history_requested):
+        tray.history_action.trigger()
 
 
 def test_ocr_menu_reflects_settings(qtbot: QtBot) -> None:

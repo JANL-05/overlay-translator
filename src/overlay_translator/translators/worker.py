@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from overlay_translator.core.capture import LatestSlot
+    from overlay_translator.core.history import HistoryEntry, HistoryStore
     from overlay_translator.ocr.base import OcrResult
     from overlay_translator.translators.base import Translator
     from overlay_translator.translators.cache import CacheStats, TranslationCache
@@ -62,6 +63,8 @@ class TranslatedResult:
     engine: str | None = None
     elapsed_ms: float = 0.0
     error: str | None = None
+    recorded: tuple[HistoryEntry, ...] = ()
+    """Entradas que este resultado añadió al historial."""
 
     @property
     def complete(self) -> bool:
@@ -97,8 +100,10 @@ class TranslationWorker(threading.Thread):
         cache: TranslationCache,
         *,
         context_lines: int = 4,
+        history: HistoryStore | None = None,
     ) -> None:
         super().__init__(name="translation", daemon=True)
+        self._history = history
         self._factory = translator_factory
         self._source = source
         self._output = output
@@ -260,10 +265,14 @@ class TranslationWorker(threading.Thread):
         key = translator.cache_key if translator is not None else None
         known = tuple(self._cache.get(key, text) if key else None for text in texts)
         engine = translator.name if translator is not None else None
-        self._output.put(TranslatedResult(item, known, engine=engine, error=self.failure))
         if translator is None or key is None or all(t is not None for t in known):
+            recorded = self._record(texts, known, engine) if translator is not None else ()
+            self._output.put(
+                TranslatedResult(item, known, engine=engine, error=self.failure, recorded=recorded)
+            )
             self._remember(texts)
             return None
+        self._output.put(TranslatedResult(item, known, engine=engine, error=self.failure))
 
         newer = self._source.take(0)
         if newer is not None:
@@ -301,16 +310,37 @@ class TranslationWorker(threading.Thread):
         found = dict(zip(missing, translated, strict=True))
         for text, translation in found.items():
             self._cache.put(key, text, translation)
-        final = tuple(known[i] or found.get(text) for i, text in enumerate(texts))
+        final = tuple(
+            cached if cached is not None else found.get(text)
+            for cached, text in zip(known, texts, strict=True)
+        )
         self._latency.add_ns(elapsed)
         with self._lock:
             self._translated += len(missing)
             self._last_error = None
         self._output.put(
-            TranslatedResult(item, final, engine=engine, elapsed_ms=elapsed / _NS_PER_MS)
+            TranslatedResult(
+                item,
+                final,
+                engine=engine,
+                elapsed_ms=elapsed / _NS_PER_MS,
+                recorded=self._record(texts, final, engine),
+            )
         )
         self._remember(texts)
         return None
+
+    def _record(
+        self, texts: list[str], translations: tuple[str | None, ...], engine: str | None
+    ) -> tuple[HistoryEntry, ...]:
+        if self._history is None or engine is None:
+            return ()
+        pairs = [
+            (text, translation)
+            for text, translation in zip(texts, translations, strict=True)
+            if translation is not None
+        ]
+        return tuple(self._history.add(pairs, engine))
 
     def _remember(self, texts: list[str]) -> None:
         for text in texts:

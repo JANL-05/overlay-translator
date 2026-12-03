@@ -17,7 +17,7 @@ El texto reconocido llega varias veces por segundo mientras el juego corre. Hay 
 2. **Asíncrono en un hilo propio.** `TranslationWorker` ejecuta un bucle `asyncio` y usa `httpx.AsyncClient`, que reutiliza la conexión entre peticiones. NLLB, que sí ocupa CPU, se ejecuta con `asyncio.to_thread`. La interfaz solo recibe resultados por un buzón «el último gana».
 3. **«Japonés y luego traducción».** Cada lectura se publica al momento con lo que haya en caché y el resto en japonés. Así nunca queda la pantalla vacía esperando a la red.
 4. **Una petición por pantalla, sin repetidos.** Todos los bloques que faltan se envían juntos (DeepL acepta 50 por petición, Google 128). Antes de llamar al motor se comprueba si el OCR ya publicó algo más nuevo: si es así, se descarta la lectura vieja sin pagar por ella.
-5. **Caché LRU en memoria**, compartida entre cambios de motor y segura entre hilos. La clave incluye el motor, el modelo y los idiomas, para que dos configuraciones nunca mezclen traducciones. Persistirla en disco queda para la versión 0.6.0, junto con el historial.
+5. **Caché LRU en memoria**, compartida entre cambios de motor y segura entre hilos. La clave incluye el motor, el modelo y los idiomas, para que dos configuraciones nunca mezclen traducciones. Desde la versión 0.6.0 también se guarda en disco (ADR-0006).
 6. **Errores en dos categorías.**
    - Puntuales (red, 429, 5xx, timeout): se reintentan una vez y, si siguen, se indican en el diagnóstico sin desactivar nada.
    - Persistentes (clave ausente o inválida, cuota agotada, modelo inexistente): desactivan la traducción hasta reiniciar el motor, con una sola notificación. El japonés se sigue mostrando.

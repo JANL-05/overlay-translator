@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** pre-alfa (`v0.5.0`). Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés y la traducción con DeepL, Google, un LLM o NLLB local. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** pre-alfa (`v0.6.0`). Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos y la ventana de ajustes. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -68,9 +68,35 @@ La aplicación vive en la **bandeja del sistema** (icono 訳). Desde ella o con 
 |---|---|
 | Seleccionar la región a traducir | `Ctrl+Alt+R` |
 | Mostrar u ocultar el overlay | `Ctrl+Alt+T` |
+| Abrir el historial de diálogos | `Ctrl+Alt+H` |
 | Salir | `Ctrl+Alt+Q` |
 
-Los atajos se cambian en **Configurar atajos…** y el modo de visualización (subtítulo debajo, subtítulo encima o sobre el texto original) en **Modo de visualización**. La configuración se guarda en `%APPDATA%\overlay-translator\settings.json`.
+El modo de visualización (subtítulo debajo, subtítulo encima o sobre el texto original) se cambia al momento en **Modo de visualización**. Todo lo demás está en **Ajustes…**. La configuración se guarda en `%APPDATA%\overlay-translator\settings.json`.
+
+### Ajustes
+
+**Ajustes…** abre una ventana con cinco pestañas. Los cambios se aplican al pulsar *Aceptar* y solo reinician la parte que cambia: cambiar el color de la letra no interrumpe la traducción.
+
+| Pestaña | Qué contiene |
+|---|---|
+| Visualización | Modo, fuente, tamaños, colores, opacidad del fondo, márgenes y esquinas, con vista previa. |
+| Traducción | Motor, idioma de destino, contexto, claves de API y servidor LLM. |
+| OCR | Motor, CPU o GPU, confianza mínima, furigana y preprocesamiento de la imagen. |
+| Atajos | Los atajos globales. Mientras la ventana está abierta, los atajos se desactivan para poder escribirlos. |
+| Rendimiento | Método de captura, capturas por segundo, hilos de CPU, caché y botón para borrarla. |
+
+Si el juego va justo de CPU, baja los hilos de OCR y de NLLB en **Rendimiento**: la traducción tarda un poco más, pero el juego no pierde fotogramas.
+
+### Historial
+
+**Historial** (`Ctrl+Alt+H`) abre una ventana con todas las frases traducidas, con su hora y su original. Sirve para releer un diálogo que pasó demasiado rápido.
+
+- El buscador encuentra texto en el original o en la traducción, sin distinguir mayúsculas.
+- **Copiar** (o `Ctrl+C`) copia las filas seleccionadas, o todas si no hay selección.
+- **Exportar…** guarda en un `.txt` todo lo que coincide con la búsqueda.
+- **Siempre encima** mantiene la ventana sobre el juego (en modo ventana sin bordes).
+
+La ventana no aparece en las capturas, así que el OCR nunca la lee.
 
 ### Motor OCR
 
@@ -119,7 +145,7 @@ ollama pull qwen3:8b
 
 Después, en **Configurar traducción…**, elige el preajuste *Ollama (local)* y escribe el modelo (`qwen3:8b`). La primera petición tarda mientras Ollama carga el modelo en memoria. Ten en cuenta que un LLM local compite con el juego por la GPU.
 
-Las traducciones se guardan en una caché en memoria: un texto repetido se muestra al instante y no gasta cuota.
+Las traducciones se guardan en una caché en memoria y en disco: un texto repetido se muestra al instante, también tras reiniciar la aplicación, y no gasta cuota. La caché y el historial están en `%LOCALAPPDATA%\overlay-translator\data.sqlite3`; para borrar la caché usa **Ajustes… → Rendimiento**.
 
 ## Desarrollo
 
@@ -167,7 +193,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.3.0` | Módulo 2: overlay click-through y selector de región | ✅ |
 | `0.4.0` | Módulo 3: OCR y preprocesamiento | ✅ |
 | `0.5.0` | Módulo 4: traducción asíncrona con caché | ✅ |
-| `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ⏳ |
+| `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ⏳ |
 
 ## Licencia
