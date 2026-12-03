@@ -6,6 +6,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 
 - **Historial de diálogos** en una ventana aparte (bandeja → **Historial** o `Ctrl+Alt+H`): búsqueda sin distinguir mayúsculas (también con tildes: «Héroe» = «héroe»), copiar al portapapeles (`Ctrl+C`), exportar a `.txt`, borrar con confirmación y opción «Siempre encima». Se guarda entre sesiones (50 000 frases como máximo) y no se repiten frases que siguen en pantalla.
@@ -116,7 +118,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/JANL-05/overlay-translator/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/JANL-05/overlay-translator/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/JANL-05/overlay-translator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JANL-05/overlay-translator/compare/v0.2.0...v0.3.0
