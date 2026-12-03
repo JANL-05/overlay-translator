@@ -24,6 +24,19 @@ uv run pre-commit install --install-hooks
 
 Los PRs a `develop` se fusionan con **squash merge**: el título del PR se convierte en el commit final, así que debe seguir Conventional Commits.
 
+## Publicar una versión
+
+1. Desde `develop`, crea `release/vX.Y.Z`: sube `__version__` en `src/overlay_translator/__init__.py`, pasa `[Unreleased]` del CHANGELOG a `[X.Y.Z] - AAAA-MM-DD` con su enlace de comparación y actualiza el estado del README. PR a `develop` con squash.
+2. PR de `develop` a `main` con **merge** normal (sin squash), para que `main` conserve la historia.
+3. Publica la release con las notas sacadas del CHANGELOG. El script lee y escribe en UTF-8; no uses `Get-Content` de Windows PowerShell 5.1, que rompe los acentos:
+
+   ```powershell
+   git switch main; git pull
+   uv run python scripts/release_notes.py X.Y.Z --output release-notes.md
+   gh release create vX.Y.Z --target main --title vX.Y.Z --notes-file release-notes.md
+   Remove-Item release-notes.md
+   ```
+
 ## Conventional Commits
 
 ```
