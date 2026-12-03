@@ -45,11 +45,16 @@ from overlay_translator.core.glossary import (
     clean_name,
     clean_term,
 )
+from overlay_translator.core.history import HistoryError
+from overlay_translator.core.term_suggestions import MAX_ENTRIES, suggest_terms
+from overlay_translator.ui.suggestions_dialog import SuggestionsDialog
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from overlay_translator.core.glossary import GlossaryStore
+    from overlay_translator.core.history import HistoryStore
+    from overlay_translator.core.term_suggestions import TermSuggestion
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +141,7 @@ class TermDialog(QDialog):
         term: GlossaryTerm | None = None,
         *,
         choose_glossary: bool = True,
+        example: str = "",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -164,6 +170,10 @@ class TermDialog(QDialog):
         )
         hint.setWordWrap(True)
         hint.setStyleSheet("color: gray")
+        self.example_label = QLabel(example, self)
+        self.example_label.setWordWrap(True)
+        self.example_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.example_label.setVisible(bool(example))
         self.error_label = QLabel(self)
         self.error_label.setStyleSheet("color: #c0392b")
         self.error_label.setWordWrap(True)
@@ -183,6 +193,7 @@ class TermDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
+        layout.addWidget(self.example_label)
         layout.addWidget(hint)
         layout.addWidget(self.error_label)
         layout.addWidget(buttons)
@@ -214,11 +225,17 @@ class GlossaryWindow(QWidget):
     active_changed = Signal(str)
     """El usuario quiere usar este glosario al traducir (``""`` = ninguno)."""
 
-    def __init__(self, store: GlossaryStore, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        store: GlossaryStore,
+        history: HistoryStore | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Glosarios")
         self.resize(720, 520)
         self._store = store
+        self._history = history
         self._terms: list[GlossaryTerm] = []
 
         self.active_check = QCheckBox("Usar este glosario al traducir", self)
@@ -288,10 +305,14 @@ class GlossaryWindow(QWidget):
         self.import_button.clicked.connect(self.import_dialog)
         self.export_button = QPushButton("Exportar CSV…", self)
         self.export_button.clicked.connect(self.export_dialog)
+        self.suggest_button = QPushButton("Sugerencias…", self)
+        self.suggest_button.setToolTip("Nombres y términos frecuentes del historial")
+        self.suggest_button.clicked.connect(self.show_suggestions)
         row = QHBoxLayout()
         row.addWidget(self.add_button)
         row.addWidget(self.edit_button)
         row.addWidget(self.remove_button)
+        row.addWidget(self.suggest_button)
         row.addStretch(1)
         row.addWidget(self.import_button)
         row.addWidget(self.export_button)
@@ -338,6 +359,7 @@ class GlossaryWindow(QWidget):
             self.export_button,
         ):
             widget.setEnabled(has_glossary)
+        self.suggest_button.setEnabled(has_glossary and self._history is not None)
         self.sync_active()
         self._show_terms()
 
@@ -457,7 +479,11 @@ class GlossaryWindow(QWidget):
         return True
 
     def term_dialog(
-        self, term: GlossaryTerm | None = None, *, parent: QWidget | None = None
+        self,
+        term: GlossaryTerm | None = None,
+        *,
+        example: str = "",
+        parent: QWidget | None = None,
     ) -> TermDialog:
         """Diálogo para añadir (o editar, si se pasa ``term``) un término."""
         editing = term is not None and term.source in {t.source for t in self._terms}
@@ -467,14 +493,22 @@ class GlossaryWindow(QWidget):
             glossary,
             term,
             choose_glossary=not editing,
+            example=example,
             parent=parent or self,
         )
 
     def add_dialog(
-        self, source: str = "", target: str = "", *, parent: QWidget | None = None
+        self,
+        source: str = "",
+        target: str = "",
+        *,
+        example: str = "",
+        parent: QWidget | None = None,
     ) -> bool:
-        """Pide un término nuevo, opcionalmente prerrellenado (desde el historial)."""
-        dialog = self.term_dialog(GlossaryTerm(source.strip(), target.strip()), parent=parent)
+        """Pide un término nuevo, opcionalmente prerrellenado (historial o sugerencias)."""
+        dialog = self.term_dialog(
+            GlossaryTerm(source.strip(), target.strip()), example=example, parent=parent
+        )
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return False
@@ -524,6 +558,67 @@ class GlossaryWindow(QWidget):
         )
         if answer == QMessageBox.StandardButton.Yes:
             self.remove_selected()
+
+    # --------------------------------------------------------------- Sugerencias
+    def suggestions(self) -> list[TermSuggestion]:
+        """Candidatos del historial que no están en el glosario ni se ignoraron."""
+        name = self.current_name
+        if self._history is None or not name:
+            return []
+        try:
+            entries = self._history.recent(limit=MAX_ENTRIES)
+            exclude = {term.source for term in self._store.terms(name)}
+            exclude |= self._store.ignored(name)
+        except (HistoryError, GlossaryError) as error:
+            self.status_label.setText(str(error))
+            return []
+        return suggest_terms(entries, exclude=exclude)
+
+    def add_suggestion(self, suggestion: TermSuggestion, parent: QWidget | None = None) -> bool:
+        """Abre el diálogo de término con la sugerencia y su ejemplo."""
+        example = (
+            f"Ejemplo: {suggestion.example}\n→ {suggestion.example_translation}"
+            if suggestion.example
+            else ""
+        )
+        return self.add_dialog(suggestion.source, example=example, parent=parent)
+
+    def ignore_suggestions(self, sources: list[str]) -> bool:
+        """No volver a sugerir ``sources`` en el glosario elegido."""
+        try:
+            self._store.ignore(self.current_name, sources)
+        except GlossaryError as error:
+            QMessageBox.warning(self, "No se pudo ignorar", str(error).capitalize())
+            return False
+        return True
+
+    def restore_ignored(self) -> bool:
+        """Vuelve a sugerir lo ignorado en el glosario elegido."""
+        try:
+            self._store.clear_ignored(self.current_name)
+        except GlossaryError as error:
+            QMessageBox.warning(self, "No se pudo restaurar", str(error).capitalize())
+            return False
+        return True
+
+    def suggestions_dialog(self) -> SuggestionsDialog:
+        """Diálogo de sugerencias para el glosario elegido."""
+        return SuggestionsDialog(
+            self.current_name,
+            load=self.suggestions,
+            add=self.add_suggestion,
+            ignore=self.ignore_suggestions,
+            restore=self.restore_ignored,
+            parent=self,
+        )
+
+    def show_suggestions(self) -> None:
+        """Muestra las sugerencias del historial para el glosario elegido."""
+        dialog = self.suggestions_dialog()
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     # ----------------------------------------------------------------------- CSV
     def import_from(self, path: Path) -> bool:

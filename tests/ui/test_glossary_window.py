@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from overlay_translator.core.database import Database
 from overlay_translator.core.glossary import GlossaryStore, GlossaryTerm
+from overlay_translator.core.history import HistoryStore
 from overlay_translator.ui.glossary_window import (
     DEFAULT_GLOSSARY_NAME,
     GlossaryWindow,
@@ -246,3 +247,79 @@ def test_import_and_export(
     assert not window.export_to(tmp_path / "falta" / "x.csv")
     assert len(no_warnings) == 2
     assert len(store.terms("Juego")) == 3
+
+
+@pytest.fixture
+def history() -> Iterator[HistoryStore]:
+    database = Database(None)
+    store = HistoryStore(database)
+    store.add(
+        [("アリス「やあ」", "Alice: Hola"), ("桜さん、元気？", "¿Sakura, estás bien?")], "Fake"
+    )
+    store.add([("アリス「またね」", "Alice: Adiós"), ("桜さんだ", "Es Sakura")], "Fake")
+    yield store
+    database.close()
+
+
+def test_suggestions_exclude_terms_and_ignored(
+    qtbot: QtBot, store: GlossaryStore, history: HistoryStore
+) -> None:
+    store.create("Juego")
+    store.set_term("Juego", SAKURA)
+    widget = GlossaryWindow(store, history)
+    qtbot.addWidget(widget)
+    widget.reload(select="Juego")
+
+    assert widget.suggest_button.isEnabled()
+    assert [item.source for item in widget.suggestions()] == ["アリス"]
+
+    assert widget.ignore_suggestions(["アリス"])
+    assert widget.suggestions() == []
+    assert widget.restore_ignored()
+    assert [item.source for item in widget.suggestions()] == ["アリス"]
+
+
+def test_suggestions_need_history(window: GlossaryWindow) -> None:
+    assert not window.suggest_button.isEnabled()
+    assert window.suggestions() == []
+
+
+def test_add_suggestion_shows_example(
+    monkeypatch: pytest.MonkeyPatch,
+    qtbot: QtBot,
+    store: GlossaryStore,
+    history: HistoryStore,
+) -> None:
+    store.create("Juego")
+    widget = GlossaryWindow(store, history)
+    qtbot.addWidget(widget)
+    widget.reload(select="Juego")
+    seen: list[str] = []
+
+    def fake_exec(dialog: TermDialog) -> int:
+        seen.append(dialog.example_label.text())
+        dialog.target_edit.setText("Alice")
+        return int(QDialog.DialogCode.Accepted.value)
+
+    monkeypatch.setattr(TermDialog, "exec", fake_exec)
+    suggestion = widget.suggestions()[0]
+
+    assert widget.add_suggestion(suggestion)
+    assert seen == ["Ejemplo: アリス「またね」\n→ Alice: Adiós"]
+    assert GlossaryTerm("アリス", "Alice") in store.terms("Juego")
+
+
+def test_suggestions_dialog_uses_window_callbacks(
+    qtbot: QtBot, store: GlossaryStore, history: HistoryStore
+) -> None:
+    store.create("Juego")
+    widget = GlossaryWindow(store, history)
+    qtbot.addWidget(widget)
+    widget.reload(select="Juego")
+
+    dialog = widget.suggestions_dialog()
+    qtbot.addWidget(dialog)
+    assert [item.source for item in dialog.model.items] == ["アリス", "桜"]
+    dialog.table.selectRow(1)
+    dialog.ignore_selected()
+    assert store.ignored("Juego") == {"桜"}

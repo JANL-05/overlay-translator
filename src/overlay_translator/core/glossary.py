@@ -365,6 +365,11 @@ class GlossaryStore:
                     "(SELECT id FROM glossaries WHERE name = ?)",
                     (name,),
                 ),
+                (
+                    "DELETE FROM glossary_ignored WHERE glossary_id = "
+                    "(SELECT id FROM glossaries WHERE name = ?)",
+                    (name,),
+                ),
                 ("DELETE FROM glossaries WHERE name = ?", (name,)),
             ]
         )
@@ -409,6 +414,40 @@ class GlossaryStore:
         if statements:
             self._execute(statements)
             self._refresh(name)
+
+    def ignored(self, name: str) -> set[str]:
+        """Sugerencias que el usuario descartó para el glosario ``name``."""
+        rows = self._query(
+            "SELECT i.source FROM glossary_ignored AS i "
+            "JOIN glossaries AS g ON g.id = i.glossary_id WHERE g.name = ?",
+            (name,),
+        )
+        return {str(source) for (source,) in rows}
+
+    def ignore(self, name: str, sources: Iterable[str]) -> None:
+        """No volver a sugerir ``sources`` para el glosario ``name``."""
+        statements: list[_Statement] = [
+            (
+                "INSERT OR IGNORE INTO glossary_ignored (glossary_id, source) "
+                "SELECT id, ? FROM glossaries WHERE name = ?",
+                (source, name),
+            )
+            for source in sources
+        ]
+        if statements:
+            self._execute(statements, require=name)
+
+    def clear_ignored(self, name: str) -> None:
+        """Vuelve a sugerir todo lo que se había ignorado en ``name``."""
+        self._execute(
+            [
+                (
+                    "DELETE FROM glossary_ignored WHERE glossary_id = "
+                    "(SELECT id FROM glossaries WHERE name = ?)",
+                    (name,),
+                )
+            ]
+        )
 
     def import_terms(self, name: str, terms: Sequence[GlossaryTerm]) -> int:
         """Añade o actualiza varios términos en una sola transacción."""

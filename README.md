@@ -139,6 +139,7 @@ Un glosario fija cómo se traducen los nombres y términos de un juego: que 「�
 
 - **Editar…** (o **Glosarios…** en la bandeja) abre la lista de términos: original, traducción y una nota opcional («protagonista», «ciudad») que ayuda al LLM.
 - En el **Historial**, selecciona una frase y pulsa **Añadir al glosario…**: el término llega prerrellenado; recórtalo para dejar solo el nombre.
+- **Sugerencias…** propone términos sacados del historial: nombres antes de さん, くん, 様…, nombres que aparecen solos como hablante y palabras en katakana repetidas. Cada una muestra una frase de ejemplo con su traducción para que elijas la forma correcta. Lo que no te sirva, márcalo con **Ignorar** y no volverá a salir en ese glosario.
 - **Importar CSV…** / **Exportar CSV…**: columnas `original`, `traduccion`, `nota` (la cabecera es opcional). Desde Excel, guarda como *CSV UTF-8*.
 
 Cómo lo usa cada motor: el **LLM** recibe los términos de la frase en sus instrucciones; **DeepL** y **Google** los mantienen sin traducir dentro de la frase; **NLLB** los sustituye en el texto original (funciona bien con nombres propios). Al editar el glosario, lo que hay en pantalla se vuelve a traducir.
@@ -257,7 +258,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 | `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
-| `1.2.0` | Glosarios por juego (manual, historial y CSV) | 🚧 |
+| `1.2.0` | Glosarios por juego (manual, historial, CSV y sugerencias) | 🚧 |
 
 ## Licencia
 

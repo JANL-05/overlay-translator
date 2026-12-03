@@ -260,3 +260,24 @@ def test_snapshot_is_safe_from_other_threads(store: GlossaryStore) -> None:
     thread.join()
 
     assert seen[0].find("桜") == (SAKURA,)
+
+
+def test_ignored_suggestions_per_glossary(store: GlossaryStore) -> None:
+    store.create("A")
+    store.create("B")
+
+    store.ignore("A", ["テレビ", "ドア", "テレビ"])
+
+    assert store.ignored("A") == {"テレビ", "ドア"}
+    assert store.ignored("B") == set()
+    store.rename("A", "C")
+    assert store.ignored("C") == {"テレビ", "ドア"}
+    store.clear_ignored("C")
+    assert store.ignored("C") == set()
+
+    store.ignore("C", ["ドア"])
+    store.delete("C")
+    store.create("C")
+    assert store.ignored("C") == set()
+    with pytest.raises(GlossaryError, match="no existe"):
+        store.ignore("Falta", ["x"])

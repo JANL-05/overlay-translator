@@ -576,7 +576,7 @@ class AppController(QObject):
 
     def _ensure_glossary_window(self) -> GlossaryWindow:
         if self._glossary_window is None:
-            self._glossary_window = GlossaryWindow(self._glossaries)
+            self._glossary_window = GlossaryWindow(self._glossaries, self._history)
             self._glossary_window.changed.connect(self._on_glossaries_changed)
             self._glossary_window.active_changed.connect(self.set_active_glossary)
         return self._glossary_window
