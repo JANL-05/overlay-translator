@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     from pytestqt.qtbot import QtBot
 
+    from overlay_translator.core.vndb import Character, VisualNovel
+
 SAKURA = GlossaryTerm("桜", "Sakura", "protagonista")
 VILLAGE = GlossaryTerm("村長", "Alcalde")
 
@@ -39,7 +41,7 @@ def window(qtbot: QtBot, store: GlossaryStore) -> GlossaryWindow:
     store.create("Juego")
     store.set_term("Juego", SAKURA)
     store.set_term("Juego", VILLAGE)
-    widget = GlossaryWindow(store)
+    widget = GlossaryWindow(store, vndb=NoNetwork())
     qtbot.addWidget(widget)
     widget.present(select="Juego")
     return widget
@@ -323,3 +325,42 @@ def test_suggestions_dialog_uses_window_callbacks(
     dialog.table.selectRow(1)
     dialog.ignore_selected()
     assert store.ignored("Juego") == {"桜"}
+
+
+class NoNetwork:
+    def search(self, query: str) -> list[VisualNovel]:
+        raise AssertionError(query)
+
+    def characters(self, vn_id: str) -> list[Character]:
+        raise AssertionError(vn_id)
+
+
+def test_import_vndb_terms_creates_and_activates(
+    qtbot: QtBot, store: GlossaryStore, no_warnings: list[str]
+) -> None:
+    store.create("Clannad")
+    store.set_term("Clannad", GlossaryTerm("岡崎", "Okazaki-san"))
+    widget = GlossaryWindow(store, vndb=NoNetwork())
+    qtbot.addWidget(widget)
+    terms = [GlossaryTerm("岡崎", "Okazaki"), GlossaryTerm("朋也", "Tomoya")]
+
+    with qtbot.waitSignal(widget.active_changed) as activated:
+        assert widget.import_vndb_terms("clannad", terms, False)
+
+    assert activated.args == ["Clannad"]
+    assert store.terms("Clannad") == [GlossaryTerm("岡崎", "Okazaki-san"), terms[1]]
+    assert "1 términos importados" in widget.status_label.text()
+    assert "1 ya existían" in widget.status_label.text()
+
+    assert widget.import_vndb_terms("Clannad", terms, True)
+    assert store.terms("Clannad") == terms
+    assert not widget.import_vndb_terms(" ", terms, True)
+    assert no_warnings
+
+
+def test_vndb_dialog_lists_glossaries(qtbot: QtBot, window: GlossaryWindow) -> None:
+    dialog = window.vndb_dialog()
+    qtbot.addWidget(dialog)
+
+    assert dialog.glossary_combo.findText("Juego") >= 0
+    assert window.vndb_button.isEnabled()

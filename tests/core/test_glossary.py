@@ -281,3 +281,13 @@ def test_ignored_suggestions_per_glossary(store: GlossaryStore) -> None:
     assert store.ignored("C") == set()
     with pytest.raises(GlossaryError, match="no existe"):
         store.ignore("Falta", ["x"])
+
+
+def test_import_terms_can_keep_existing(store: GlossaryStore) -> None:
+    store.create("Juego")
+    store.set_term("Juego", GlossaryTerm("桜", "Sakura-chan"))
+
+    written = store.import_terms("Juego", [GlossaryTerm("桜", "Sakura"), AL], overwrite=False)
+
+    assert written == 1
+    assert store.terms("Juego") == [AL, GlossaryTerm("桜", "Sakura-chan")]

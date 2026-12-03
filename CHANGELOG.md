@@ -19,6 +19,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   - Detecta nombres antes de さん, くん, 様, 先輩…, nombres que aparecen solos como hablante (【アリス】, アリス「…」) y palabras en katakana repetidas.
   - Cada sugerencia muestra cuántas frases la contienen y un ejemplo con su traducción, que también aparece en el diálogo al añadirla.
   - **Ignorar** descarta una sugerencia para ese glosario; **Restaurar ignoradas** las recupera.
+- **Importar de VNDB** (Glosarios → Importar de VNDB…): busca el juego en [VNDB](https://vndb.org) y descarga los nombres de sus personajes sin pasar por un CSV.
+  - Genera el nombre completo, el apellido y el nombre por separado, y los alias en japonés (desmarcados, para revisarlos).
+  - Vista previa con casillas antes de importar; opción de orden occidental (*Tomoya Okazaki*).
+  - Crea el glosario con el título del juego, lo activa y no sobrescribe los términos que ya tenías salvo que lo pidas.
+  - Datos de VNDB bajo licencia ODbL; solo se envía el texto de búsqueda.
 - ADR-0009.
 
 ### Changed

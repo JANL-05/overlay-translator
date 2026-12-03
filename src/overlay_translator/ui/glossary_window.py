@@ -47,7 +47,9 @@ from overlay_translator.core.glossary import (
 )
 from overlay_translator.core.history import HistoryError
 from overlay_translator.core.term_suggestions import MAX_ENTRIES, suggest_terms
+from overlay_translator.core.vndb import VndbClient
 from overlay_translator.ui.suggestions_dialog import SuggestionsDialog
+from overlay_translator.ui.vndb_dialog import VndbImportDialog
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -55,6 +57,7 @@ if TYPE_CHECKING:
     from overlay_translator.core.glossary import GlossaryStore
     from overlay_translator.core.history import HistoryStore
     from overlay_translator.core.term_suggestions import TermSuggestion
+    from overlay_translator.ui.vndb_dialog import VndbSource
 
 logger = logging.getLogger(__name__)
 
@@ -229,13 +232,15 @@ class GlossaryWindow(QWidget):
         self,
         store: GlossaryStore,
         history: HistoryStore | None = None,
+        vndb: VndbSource | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Glosarios")
-        self.resize(720, 520)
+        self.resize(760, 520)
         self._store = store
         self._history = history
+        self._vndb: VndbSource = vndb or VndbClient()
         self._terms: list[GlossaryTerm] = []
 
         self.active_check = QCheckBox("Usar este glosario al traducir", self)
@@ -247,7 +252,8 @@ class GlossaryWindow(QWidget):
         self.status_label = QLabel(self)
         hint = QLabel(
             "Crea un glosario por juego con nombres, lugares y términos que deben "
-            "traducirse siempre igual. CSV: columnas original, traducción y nota.",
+            "traducirse siempre igual. Puedes importar los personajes de una novela "
+            "visual desde VNDB. CSV: columnas original, traducción y nota.",
             self,
         )
         hint.setWordWrap(True)
@@ -308,12 +314,16 @@ class GlossaryWindow(QWidget):
         self.suggest_button = QPushButton("Sugerencias…", self)
         self.suggest_button.setToolTip("Nombres y términos frecuentes del historial")
         self.suggest_button.clicked.connect(self.show_suggestions)
+        self.vndb_button = QPushButton("Importar de VNDB…", self)
+        self.vndb_button.setToolTip("Nombres de los personajes de una novela visual desde VNDB.org")
+        self.vndb_button.clicked.connect(self.show_vndb_import)
         row = QHBoxLayout()
         row.addWidget(self.add_button)
         row.addWidget(self.edit_button)
         row.addWidget(self.remove_button)
         row.addWidget(self.suggest_button)
         row.addStretch(1)
+        row.addWidget(self.vndb_button)
         row.addWidget(self.import_button)
         row.addWidget(self.export_button)
         return row
@@ -615,6 +625,38 @@ class GlossaryWindow(QWidget):
     def show_suggestions(self) -> None:
         """Muestra las sugerencias del historial para el glosario elegido."""
         dialog = self.suggestions_dialog()
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    # ---------------------------------------------------------------------- VNDB
+    def import_vndb_terms(self, glossary: str, terms: list[GlossaryTerm], overwrite: bool) -> bool:
+        """Guarda los términos de VNDB en ``glossary`` (lo crea si falta) y lo activa."""
+        try:
+            name = self._store.ensure(glossary)
+            written = self._store.import_terms(name, terms, overwrite=overwrite)
+        except GlossaryError as error:
+            QMessageBox.warning(self, "No se pudo importar", str(error).capitalize())
+            return False
+        self.reload(select=name)
+        self.changed.emit()
+        if self._store.active_name != name:
+            self.active_changed.emit(name)
+        kept = len(terms) - written
+        suffix = f"; {kept} ya existían y se conservaron" if kept else ""
+        self.status_label.setText(f"{written} términos importados de VNDB a «{name}»{suffix}")
+        return True
+
+    def vndb_dialog(self) -> VndbImportDialog:
+        """Diálogo de importación desde VNDB."""
+        return VndbImportDialog(
+            self._vndb, self._store.names(), on_import=self.import_vndb_terms, parent=self
+        )
+
+    def show_vndb_import(self) -> None:
+        """Busca una novela visual en VNDB e importa sus personajes."""
+        dialog = self.vndb_dialog()
         try:
             dialog.exec()
         finally:
