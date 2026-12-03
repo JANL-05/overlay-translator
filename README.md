@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** `v0.6.0`, camino de la `1.0.0`. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** `v1.0.0`, primera versión estable. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local, el historial de diálogos, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -233,7 +233,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `0.4.0` | Módulo 3: OCR y preprocesamiento | ✅ |
 | `0.5.0` | Módulo 4: traducción asíncrona con caché | ✅ |
 | `0.6.0` | Integración del pipeline, hotkeys, historial y ajustes | ✅ |
-| `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ⏳ |
+| `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 
 ## Licencia
 
