@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import io
 import struct
 import sys
 import zipfile
@@ -129,3 +130,16 @@ def test_installer_and_app_share_names() -> None:
     assert '#define AppExe "OverlayTranslator.exe"' in text
     spec = (ROOT / "packaging" / "overlay-translator.spec").read_text(encoding="utf-8")
     assert 'APP_NAME = "OverlayTranslator"' in spec
+
+
+def test_use_utf8_output_allows_japanese(
+    build: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "stderr", stream)
+    build.use_utf8_output()
+    sys.stdout.write("[OK ] OCR: rapidocr-small: «日本語のテスト»\n")
+    sys.stdout.flush()
+    assert "日本語のテスト".encode() in raw.getvalue()
