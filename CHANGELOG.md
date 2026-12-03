@@ -6,6 +6,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Added
 
 - Reconocimiento de texto japonés con RapidOCR y modelos PP-OCRv6: `small` incluido en el paquete (por defecto) y `medium` descargado bajo demanda, con verificación SHA256.
@@ -70,7 +72,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/JANL-05/overlay-translator/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/JANL-05/overlay-translator/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/JANL-05/overlay-translator/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/JANL-05/overlay-translator/releases/tag/v0.1.0
