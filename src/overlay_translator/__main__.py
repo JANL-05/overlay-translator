@@ -6,13 +6,19 @@ import argparse
 import logging
 import platform
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from overlay_translator import __version__
+from overlay_translator.core.capture.factory import CAPTURE_BACKEND_NAMES
 from overlay_translator.utils.log import LOG_LEVELS, configure_logging
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
+
+    from overlay_translator.app import GuiOptions
+
+    type GuiRunner = Callable[[GuiOptions], int]
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +40,34 @@ def build_parser() -> argparse.ArgumentParser:
         default="INFO",
         help="nivel de detalle del registro (por defecto: INFO)",
     )
+    parser.add_argument(
+        "--settings",
+        type=Path,
+        default=None,
+        metavar="RUTA",
+        help="archivo de configuración alternativo (por defecto: el del usuario)",
+    )
+    parser.add_argument(
+        "--capture-backend",
+        choices=CAPTURE_BACKEND_NAMES,
+        default=None,
+        help="fuerza un backend de captura solo para esta ejecución",
+    )
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Arranca la aplicación y devuelve el código de salida del proceso."""
+def _run_gui(options: GuiOptions) -> int:
+    # Importación diferida: --version y --help no cargan Qt (≈150 ms menos).
+    from overlay_translator.app import run_app  # noqa: PLC0415
+
+    return run_app(options)
+
+
+def main(argv: Sequence[str] | None = None, *, run_gui: GuiRunner | None = None) -> int:
+    """Arranca la aplicación y devuelve el código de salida del proceso.
+
+    ``run_gui`` permite a las pruebas sustituir el arranque de la interfaz.
+    """
     args = build_parser().parse_args(argv)
     configure_logging(args.log_level)
     logger.info(
@@ -48,7 +77,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         platform.system(),
         platform.release(),
     )
-    return 0
+    from overlay_translator.app import GuiOptions  # noqa: PLC0415 - ver _run_gui
+
+    options = GuiOptions(settings_path=args.settings, capture_backend=args.capture_backend)
+    return (run_gui or _run_gui)(options)
 
 
 if __name__ == "__main__":
