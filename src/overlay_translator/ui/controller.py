@@ -3,10 +3,12 @@
 Todo lo que toca widgets ocurre en el hilo principal. El pipeline corre en hilos
 propios y llega aquí por :class:`SlotBridge`::
 
-    CaptureWorker ─▶ LatestSlot[Frame] ─▶ OcrWorker ─▶ LatestSlot[OcrResult] ─▶ overlay
+    CaptureWorker ─▶ LatestSlot[Frame] ─▶ OcrWorker ─▶ LatestSlot[OcrResult]
+        ─▶ TranslationWorker ─▶ LatestSlot[TranslatedResult] ─▶ overlay
 
-Hasta el Módulo 4 el overlay muestra el texto japonés reconocido; después mostrará
-la traducción.
+El overlay muestra primero el japonés reconocido y lo sustituye por la traducción
+en cuanto llega. Cambiar de motor de traducción solo reinicia ese hilo: la captura
+y el OCR siguen funcionando.
 """
 
 from __future__ import annotations
@@ -17,7 +19,8 @@ from typing import TYPE_CHECKING, Final
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication
 
-from overlay_translator.config.settings import default_models_dir
+from overlay_translator.config.secrets import KeyringSecretStore, SecretName, SecretStoreError
+from overlay_translator.config.settings import TranslatorName, default_models_dir
 from overlay_translator.core.capture import (
     CaptureWorker,
     LatestSlot,
@@ -25,25 +28,32 @@ from overlay_translator.core.capture import (
 )
 from overlay_translator.core.models import Frame, Region
 from overlay_translator.ocr import OcrResult, OcrWorker, create_ocr_engine
+from overlay_translator.translators import TranslationCache, create_translator
+from overlay_translator.translators.worker import TranslatedResult, TranslationWorker
 from overlay_translator.ui.hotkey_dialog import ACTION_LABELS, HotkeyDialog
 from overlay_translator.ui.hotkeys import GlobalHotkeyManager
 from overlay_translator.ui.overlay_window import OverlayBlock, OverlayWindow, screen_mapper_from_qt
 from overlay_translator.ui.region_selector import RegionSelector
 from overlay_translator.ui.slot_bridge import SlotBridge
+from overlay_translator.ui.translation_dialog import TranslationDialog
 from overlay_translator.ui.tray import DISPLAY_CHOICES, OCR_CHOICES, TrayMenu
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from overlay_translator.config.secrets import SecretStore
     from overlay_translator.config.settings import (
         AppSettings,
         CaptureSettings,
         OcrSettings,
         SettingsStore,
+        TranslationSettings,
     )
     from overlay_translator.core.capture import CaptureBackend, CaptureBackendName
     from overlay_translator.ocr import OcrEngine
+    from overlay_translator.translators import Translator
+    from overlay_translator.translators.download import DownloadProgress
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +61,7 @@ DIAGNOSTICS_INTERVAL_MS: Final = 500
 
 type BackendFactory = Callable[[CaptureBackendName], CaptureBackend]
 type OcrEngineFactory = Callable[[OcrSettings], OcrEngine]
+type TranslatorFactory = Callable[[TranslationSettings, DownloadProgress], Translator | None]
 
 
 def choose_backend(
@@ -76,6 +87,8 @@ class AppController(QObject):
         backend_factory: BackendFactory | None = None,
         backend_override: CaptureBackendName | None = None,
         ocr_factory: OcrEngineFactory | None = None,
+        translator_factory: TranslatorFactory | None = None,
+        secrets: SecretStore | None = None,
         models_dir: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
@@ -88,14 +101,25 @@ class AppController(QObject):
         self._ocr_factory: OcrEngineFactory = ocr_factory or (
             lambda ocr: create_ocr_engine(ocr, resolved_models_dir)
         )
+        self._secrets: SecretStore = secrets or KeyringSecretStore()
+        secret_store = self._secrets
+        self._translator_factory: TranslatorFactory = translator_factory or (
+            lambda translation, progress: _default_translator(
+                translation, secret_store, resolved_models_dir, progress
+            )
+        )
+        self._cache = TranslationCache(self._settings.translation.cache_size)
 
         self._capture: CaptureWorker | None = None
         self._capture_backend: CaptureBackendName | None = None
         self._frames: LatestSlot[Frame] | None = None
         self._ocr: OcrWorker | None = None
+        self._ocr_results: LatestSlot[OcrResult] | None = None
+        self._translation: TranslationWorker | None = None
         self._bridge: SlotBridge | None = None
-        self._last_result: OcrResult | None = None
+        self._last_result: TranslatedResult | None = None
         self._ocr_failure_reported = False
+        self._translation_failure_reported = False
 
         self.overlay = OverlayWindow(self._settings.overlay)
         self.selector = RegionSelector(self)
@@ -126,8 +150,23 @@ class AppController(QObject):
         return self._ocr
 
     @property
+    def translation_worker(self) -> TranslationWorker | None:
+        """Hilo de traducción activo, si hay región."""
+        return self._translation
+
+    @property
+    def cache(self) -> TranslationCache:
+        """Caché de traducciones compartida entre reinicios del motor."""
+        return self._cache
+
+    @property
     def last_result(self) -> OcrResult | None:
         """Último resultado de OCR mostrado."""
+        return self._last_result.ocr if self._last_result is not None else None
+
+    @property
+    def last_translation(self) -> TranslatedResult | None:
+        """Último resultado mostrado, con sus traducciones."""
         return self._last_result
 
     def start(self) -> None:
@@ -217,6 +256,57 @@ class AppController(QObject):
         if self._frames is not None:
             self._restart_ocr(self._frames)
 
+    def set_translator(self, key: str) -> None:
+        """Cambia de motor de traducción; la captura y el OCR no se detienen."""
+        try:
+            engine = TranslatorName(key)
+        except ValueError:
+            logger.warning("Motor de traducción desconocido: %s", key)
+            return
+        self.set_translation_settings(
+            self._settings.translation.model_copy(update={"engine": engine})
+        )
+
+    def set_translation_settings(self, translation: TranslationSettings) -> None:
+        """Aplica nuevos ajustes de traducción y reinicia solo ese hilo."""
+        if translation == self._settings.translation:
+            return
+        self._update_settings(self._settings.model_copy(update={"translation": translation}))
+        self._cache.resize(translation.cache_size)
+        if self._ocr_results is not None:
+            self._restart_translation(self._ocr_results)
+
+    def configure_translation(self) -> None:
+        """Abre el diálogo de idioma, claves y LLM."""
+        stored = {name: self._has_secret(name) for name in SecretName}
+        dialog = TranslationDialog(self._settings.translation, stored)
+        try:
+            accepted = dialog.exec() == TranslationDialog.DialogCode.Accepted
+            result = dialog.result_value() if accepted else None
+        finally:
+            dialog.deleteLater()
+        if result is None:
+            return
+        errors: list[str] = []
+        for name, value in result.secrets.items():
+            try:
+                self._secrets.set(name, value)
+            except SecretStoreError as error:
+                errors.append(str(error))
+        if errors:
+            self.tray.notify("No se pudieron guardar las claves", "\n".join(errors))
+        if result.settings != self._settings.translation:
+            self.set_translation_settings(result.settings)
+        elif result.secrets and self._ocr_results is not None:
+            # Con una clave nueva el motor tiene que volver a crearse.
+            self._restart_translation(self._ocr_results)
+
+    def _has_secret(self, name: SecretName) -> bool:
+        try:
+            return bool(self._secrets.get(name))
+        except SecretStoreError:
+            return False
+
     def configure_hotkeys(self) -> None:
         """Abre el diálogo de atajos. Los globales se suspenden mientras está abierto."""
         self.hotkeys.unregister_all()
@@ -254,6 +344,8 @@ class AppController(QObject):
         self.tray.match_colors_toggled.connect(
             lambda on: self.set_match_text_colors(enabled=bool(on))
         )
+        self.tray.translator_selected.connect(self.set_translator)
+        self.tray.configure_translation_requested.connect(self.configure_translation)
         self.tray.quit_requested.connect(self.request_quit)
 
     def _register_hotkeys(self) -> None:
@@ -327,20 +419,47 @@ class AppController(QObject):
         ocr_settings = self._settings.ocr
         factory = self._ocr_factory
         self._ocr = OcrWorker(lambda: factory(ocr_settings), frames, results, ocr_settings)
-        self._bridge = SlotBridge(results, "ocr-bridge", self)
-        self._bridge.item_ready.connect(self._on_ocr_result)
+        self._ocr_results = results
         self._ocr_failure_reported = False
         self._ocr.start()
+        self._restart_translation(results)
+
+    def _restart_translation(self, results: LatestSlot[OcrResult]) -> None:
+        self._stop_translation()
+        translated: LatestSlot[TranslatedResult] = LatestSlot()
+        translation = self._settings.translation
+        factory = self._translator_factory
+        self._translation = TranslationWorker(
+            lambda progress: factory(translation, progress),
+            results,
+            translated,
+            self._cache,
+            context_lines=translation.context_lines,
+        )
+        self._bridge = SlotBridge(translated, "translation-bridge", self)
+        self._bridge.item_ready.connect(self._on_translated)
+        self._translation_failure_reported = False
+        self._translation.start()
         self._bridge.start()
+        # Lo que ya está en pantalla se vuelve a traducir con el motor nuevo.
+        if self._last_result is not None:
+            results.put(self._last_result.ocr)
+
+    def _stop_translation(self) -> None:
+        if self._translation is not None:
+            self._translation.stop()
+            self._translation = None
+        if self._bridge is not None:
+            self._bridge.stop()
+            self._bridge.deleteLater()
+            self._bridge = None
 
     def _stop_ocr(self) -> None:
         if self._ocr is not None:
             self._ocr.stop()
             self._ocr = None
-        if self._bridge is not None:
-            self._bridge.stop()
-            self._bridge.deleteLater()
-            self._bridge = None
+        self._stop_translation()
+        self._ocr_results = None
 
     def _stop_pipeline(self) -> None:
         if self._capture is not None:
@@ -350,12 +469,12 @@ class AppController(QObject):
         self._frames = None
         self._capture_backend = None
 
-    def _on_ocr_result(self, item: object) -> None:
+    def _on_translated(self, item: object) -> None:
         capture = self._capture
-        if not isinstance(item, OcrResult) or capture is None:
+        if not isinstance(item, TranslatedResult) or capture is None:
             return
         # Un resultado de la región anterior puede llegar justo tras cambiarla.
-        if item.region != capture.region:
+        if item.ocr.region != capture.region:
             return
         self._last_result = item
         self._render()
@@ -366,8 +485,8 @@ class AppController(QObject):
         result = self._last_result
         if result is not None:
             blocks.extend(
-                OverlayBlock(text=block.text, anchor=block.box, colors=block.colors)
-                for block in result.blocks
+                OverlayBlock(text=result.display_text(index), anchor=block.box, colors=block.colors)
+                for index, block in enumerate(result.ocr.blocks)
             )
         capture = self._capture
         text = self.diagnostics_text()
@@ -380,6 +499,14 @@ class AppController(QObject):
         if ocr is not None and ocr.failure is not None and not self._ocr_failure_reported:
             self._ocr_failure_reported = True
             self.tray.notify("El OCR no se pudo iniciar", str(ocr.failure))
+        translation = self._translation
+        if (
+            translation is not None
+            and translation.failure is not None
+            and not self._translation_failure_reported
+        ):
+            self._translation_failure_reported = True
+            self.tray.notify("Traducción desactivada", translation.failure)
         if self._settings.overlay.show_diagnostics:
             self._render()
 
@@ -409,7 +536,45 @@ class AppController(QObject):
                     f"OCR {ocr.engine_name} · {ocr_stats.processed} lecturas · "
                     f"p50 {ocr_stats.latency.p50_ms:.0f} ms · p95 {ocr_stats.latency.p95_ms:.0f} ms"
                 )
+        translation_line = self._translation_diagnostics()
+        if translation_line is not None:
+            parts.append(translation_line)
         return "\n".join(parts)
+
+    def _translation_diagnostics(self) -> str | None:
+        worker = self._translation
+        if worker is None or not worker.wait_ready(0):
+            return None
+        if worker.failure is not None:
+            return f"Traducción desactivada: {worker.failure}"
+        engine = worker.engine_name
+        if engine is None:
+            return "Traducción desactivada (solo japonés)"
+        progress = worker.download_progress
+        if progress is not None:
+            return f"{engine}: descargando modelo {progress:.0%}"
+        if worker.preparing:
+            return f"{engine}: cargando modelo…"
+        stats = worker.stats()
+        line = (
+            f"Traducción {engine} · {stats.translated} textos · "
+            f"caché {stats.cache.hit_rate:.0%} · p50 {stats.latency.p50_ms:.0f} ms · "
+            f"errores {stats.errors}"
+        )
+        if worker.last_error is not None:
+            line += f"\nÚltimo fallo: {worker.last_error}"
+        return line
+
+
+def _default_translator(
+    translation: TranslationSettings,
+    secrets: SecretStore,
+    models_dir: Path,
+    progress: DownloadProgress,
+) -> Translator | None:
+    if translation.engine is TranslatorName.OFF:
+        return None
+    return create_translator(translation, secrets, models_dir, progress=progress)
 
 
 def _default_backend_factory(name: CaptureBackendName) -> CaptureBackend:

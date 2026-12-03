@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from overlay_translator.config.secrets import SecretName
 from overlay_translator.config.settings import (
     AppSettings,
     CaptureSettings,
@@ -15,11 +16,15 @@ from overlay_translator.config.settings import (
     OcrSettings,
     SettingsStore,
     SubtitlePosition,
+    TranslationSettings,
+    TranslatorName,
 )
 from overlay_translator.core.models import Region
+from overlay_translator.translators import TranslatorUnavailableError
 from overlay_translator.ui.controller import AppController, choose_backend
 from overlay_translator.ui.hotkey_dialog import HotkeyDialog
-from tests.fakes import FakeOcrEngine, ScriptedBackend
+from overlay_translator.ui.translation_dialog import TranslationDialog
+from tests.fakes import FakeOcrEngine, FakeSecretStore, FakeTranslator, ScriptedBackend
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -29,6 +34,8 @@ if TYPE_CHECKING:
 
     from overlay_translator.core.capture import CaptureBackend, CaptureBackendName
     from overlay_translator.ocr import OcrEngine
+    from overlay_translator.translators import Translator
+    from overlay_translator.translators.download import DownloadProgress
 
 REGION = Region(0, 0, 64, 32)
 
@@ -74,26 +81,49 @@ def ocr_recorder() -> OcrRecorder:
     return OcrRecorder()
 
 
+class TranslatorRecorder:
+    """Fábrica de motores de traducción simulados que anota los ajustes recibidos."""
+
+    def __init__(self) -> None:
+        self.requested: list[TranslationSettings] = []
+
+    def __call__(
+        self, settings: TranslationSettings, _progress: DownloadProgress
+    ) -> Translator | None:
+        self.requested.append(settings)
+        if settings.engine is TranslatorName.OFF:
+            return None
+        return FakeTranslator()
+
+
+@pytest.fixture
+def translator_recorder() -> TranslatorRecorder:
+    return TranslatorRecorder()
+
+
 def make_controller(
     store: SettingsStore,
     recorder: BackendRecorder,
     ocr: OcrRecorder | None = None,
+    translator: TranslatorRecorder | None = None,
     **kwargs: object,
 ) -> AppController:
-    return AppController(
-        store,
-        backend_factory=recorder,
-        ocr_factory=ocr or OcrRecorder(),
-        **kwargs,  # type: ignore[arg-type]
-    )
+    kwargs.setdefault("secrets", FakeSecretStore())
+    kwargs.setdefault("ocr_factory", ocr or OcrRecorder())
+    kwargs.setdefault("translator_factory", translator or TranslatorRecorder())
+    return AppController(store, backend_factory=recorder, **kwargs)  # type: ignore[arg-type]
 
 
 @pytest.fixture
 def controller(
-    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder, ocr_recorder: OcrRecorder
+    qtbot: QtBot,
+    store: SettingsStore,
+    recorder: BackendRecorder,
+    ocr_recorder: OcrRecorder,
+    translator_recorder: TranslatorRecorder,
 ) -> Iterator[AppController]:
     del qtbot
-    ctrl = make_controller(store, recorder, ocr_recorder)
+    ctrl = make_controller(store, recorder, ocr_recorder, translator_recorder)
     ctrl.start()
     yield ctrl
     ctrl.shutdown()
@@ -276,7 +306,7 @@ def test_ocr_failure_is_shown_in_diagnostics(
         msg = "falta el idioma"
         raise OcrEngineUnavailableError(msg)
 
-    ctrl = AppController(store, backend_factory=recorder, ocr_factory=broken)
+    ctrl = make_controller(store, recorder, ocr_factory=broken)
     try:
         ctrl.set_region(REGION)
         ocr = ctrl.ocr_worker
@@ -315,3 +345,151 @@ def test_configure_hotkeys_cancel_keeps_settings(
 
 def test_unknown_action_is_ignored(controller: AppController) -> None:
     controller.handle_action("does_not_exist")
+
+
+def test_overlay_shows_translation(qtbot: QtBot, controller: AppController) -> None:
+    controller.set_region(REGION)
+    qtbot.waitUntil(
+        lambda: controller.last_translation is not None and controller.last_translation.complete,
+        timeout=3000,
+    )
+    qtbot.waitUntil(
+        lambda: any(
+            layout.text.startswith("[es] テキスト") for layout in controller.overlay.layouts
+        ),
+        timeout=3000,
+    )
+    text = controller.diagnostics_text()
+    assert text is not None
+    assert "Traducción Fake" in text
+
+
+def test_translator_choice_restarts_only_translation(
+    qtbot: QtBot,
+    controller: AppController,
+    store: SettingsStore,
+    translator_recorder: TranslatorRecorder,
+) -> None:
+    controller.set_region(REGION)
+    capture, ocr, translation = (
+        controller.worker,
+        controller.ocr_worker,
+        controller.translation_worker,
+    )
+    assert translation is not None
+    assert translation.wait_ready(2.0)
+
+    controller.set_translator("off")
+
+    assert controller.worker is capture
+    assert controller.ocr_worker is ocr
+    assert controller.translation_worker is not translation
+    assert store.load().translation.engine is TranslatorName.OFF
+    assert controller.tray._translation_actions[TranslatorName.OFF].isChecked()
+    qtbot.waitUntil(
+        lambda: translator_recorder.requested[-1].engine is TranslatorName.OFF, timeout=2000
+    )
+    qtbot.waitUntil(
+        lambda: any(layout.text.startswith("テキスト") for layout in controller.overlay.layouts),
+        timeout=3000,
+    )
+    text = controller.diagnostics_text()
+    assert text is not None
+    assert "solo japonés" in text
+
+
+def test_unknown_translator_is_ignored(controller: AppController, store: SettingsStore) -> None:
+    controller.set_translator("babelfish")
+    assert store.load().translation.engine is TranslatorName.DEEPL
+
+
+def test_translation_failure_is_notified_once(
+    qtbot: QtBot, store: SettingsStore, recorder: BackendRecorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(_settings: TranslationSettings, _progress: DownloadProgress) -> Translator:
+        msg = "DeepL: falta la clave de API"
+        raise TranslatorUnavailableError(msg)
+
+    ctrl = make_controller(store, recorder, translator_factory=broken)
+    notes: list[str] = []
+    monkeypatch.setattr(ctrl.tray, "notify", lambda title, _message: notes.append(title))
+    try:
+        ctrl.set_region(REGION)
+        qtbot.waitUntil(lambda: ctrl.last_result is not None, timeout=3000)
+        ctrl._on_diagnostics_tick()
+        ctrl._on_diagnostics_tick()
+        assert notes == ["Traducción desactivada"]
+        text = ctrl.diagnostics_text()
+        assert text is not None
+        assert "Traducción desactivada: DeepL: falta la clave de API" in text
+        shown = [layout.text for layout in ctrl.overlay.layouts]
+        assert any(t.startswith("テキスト") for t in shown)
+    finally:
+        ctrl.shutdown()
+
+
+def test_configure_translation_saves_settings_and_keys(
+    qtbot: QtBot,
+    store: SettingsStore,
+    recorder: BackendRecorder,
+    translator_recorder: TranslatorRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del qtbot
+    secrets = FakeSecretStore({SecretName.GOOGLE: "vieja"})
+    ctrl = make_controller(store, recorder, translator=translator_recorder, secrets=secrets)
+
+    def fake_exec(dialog: TranslationDialog) -> int:
+        dialog.target_combo.setCurrentIndex(dialog.target_combo.findData("en"))
+        dialog.secret_field(SecretName.DEEPL).setText(" nueva:fx ")
+        dialog.clear_secret(SecretName.GOOGLE)
+        dialog.accept()
+        return int(TranslationDialog.DialogCode.Accepted.value)
+
+    monkeypatch.setattr(TranslationDialog, "exec", fake_exec)
+    try:
+        ctrl.set_region(REGION)
+        ctrl.configure_translation()
+        assert store.load().translation.target_language == "en"
+        assert secrets.values == {SecretName.DEEPL: "nueva:fx"}
+        assert ctrl.translation_worker is not None
+        assert ctrl.translation_worker.wait_ready(2.0)
+        assert translator_recorder.requested[-1].target_language == "en"
+    finally:
+        ctrl.shutdown()
+
+
+def test_new_key_alone_restarts_translation(
+    store: SettingsStore,
+    recorder: BackendRecorder,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del qtbot
+    secrets = FakeSecretStore()
+    ctrl = make_controller(store, recorder, secrets=secrets)
+
+    def fake_exec(dialog: TranslationDialog) -> int:
+        dialog.secret_field(SecretName.DEEPL).setText("k:fx")
+        dialog.accept()
+        return int(TranslationDialog.DialogCode.Accepted.value)
+
+    monkeypatch.setattr(TranslationDialog, "exec", fake_exec)
+    try:
+        ctrl.set_region(REGION)
+        before = ctrl.translation_worker
+        ctrl.configure_translation()
+        assert ctrl.translation_worker is not before
+        assert secrets.values[SecretName.DEEPL] == "k:fx"
+    finally:
+        ctrl.shutdown()
+
+
+def test_configure_translation_cancel_changes_nothing(
+    controller: AppController, store: SettingsStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        TranslationDialog, "exec", lambda _dialog: int(TranslationDialog.DialogCode.Rejected.value)
+    )
+    controller.configure_translation()
+    assert store.load().translation == AppSettings().translation
