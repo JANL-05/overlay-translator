@@ -151,6 +151,8 @@ class CaptureSettings(_Section):
     backend: CaptureBackendName = "auto"
     target_fps: Annotated[float, Field(gt=0, le=240)] = 30.0
     settle_time_s: Annotated[float, Field(ge=0, le=5)] = 0.15
+    max_wait_s: Annotated[float, Field(ge=0, le=10)] = 1.0
+    """Lee la región aunque no se estabilice (juegos animados). 0 = esperar siempre."""
     region: Region | None = None
 
 

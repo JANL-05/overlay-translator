@@ -143,7 +143,9 @@ En la ventana principal, **Idioma del juego** elige entre **japonés** e **ingl�
 - Con un juego en inglés no se aplican el filtro de furigana ni la detección de texto vertical, y **Importar de VNDB…** se desactiva. Las **Sugerencias…** usan reglas para inglés: nombres antes de «:» al empezar una línea, nombres tras *Lord*, *Captain*, *Mr.*… y nombres propios en mayúscula a mitad de frase.
 - La traducción en dos pasos no tiene sentido si el juego ya está en inglés, así que se omite.
 
-Muchos juegos en inglés usan fuentes pixeladas o decorativas. Si el OCR falla, prueba **Ajustes… → OCR** (más escala, escala de grises) o el modelo **RapidOCR preciso**.
+Muchos juegos en inglés usan fuentes pixeladas o decorativas. Si el OCR falla, prueba **Ajustes… → OCR** (más escala, escala de grises) o el modelo **RapidOCR preciso** (más lento: ver [Motor OCR](#motor-ocr)).
+
+En juegos con animación (personajes, partículas o un fondo en movimiento) la región nunca deja de cambiar. En vez de esperar a que se detenga, se lee como mucho cada segundo (**Ajustes… → Rendimiento → Si la imagen no deja de cambiar, leer cada**). Para que vaya más rápido y gaste menos CPU, selecciona solo el cuadro de diálogo, no toda la pantalla del juego.
 
 ### Glosarios
 
@@ -164,7 +166,7 @@ En la bandeja, **Motor OCR** permite elegir:
 | Opción | Cuándo usarla |
 |---|---|
 | RapidOCR rápido (PP-OCRv6 small) | Por defecto. Incluido en el paquete, lee texto horizontal y vertical. |
-| RapidOCR preciso (PP-OCRv6 medium) | Fuentes pequeñas o muy estilizadas. Se descarga la primera vez (unos 80 MB) en `%LOCALAPPDATA%\overlay-translator\models`. |
+| RapidOCR preciso (PP-OCRv6 medium) | Fuentes pequeñas o muy estilizadas. Se descarga la primera vez (unos 140 MB) en `%LOCALAPPDATA%\overlay-translator\models`. En CPU es unas 20 veces más lento que el rápido (varios segundos por lectura en una región grande): úsalo con una región pequeña o con DirectML. |
 | Windows OCR | Equipos muy modestos. No lee texto vertical. |
 
 Para juegos en japonés, Windows OCR necesita el paquete de reconocimiento japonés. Para instalarlo, abre PowerShell **como administrador**:
