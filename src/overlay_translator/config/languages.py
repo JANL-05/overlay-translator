@@ -46,3 +46,28 @@ LANGUAGES: Final[dict[str, Language]] = {
 def language(code: str) -> Language:
     """Idioma por su código; ``KeyError`` si no está admitido."""
     return LANGUAGES[code]
+
+
+SOURCE_LANGUAGES: Final = ("ja", "en")
+"""Idiomas del juego que se pueden leer (OCR) y traducir desde la interfaz."""
+
+_VERTICAL_SCRIPTS: Final = frozenset({"ja", "zh", "ko"})
+_OCR_FALLBACKS: Final[dict[str, tuple[str, ...]]] = {
+    # Un reconocedor de cualquier idioma con alfabeto latino lee texto en inglés.
+    "en": ("en", "es", "pt", "fr", "it", "de"),
+}
+
+
+def can_be_vertical(code: str) -> bool:
+    """Si el idioma se escribe a veces en vertical (columnas de derecha a izquierda)."""
+    return code in _VERTICAL_SCRIPTS
+
+
+def uses_furigana(code: str) -> bool:
+    """Si los textos del idioma pueden llevar furigana (lectura en kana sobre los kanji)."""
+    return code == "ja"
+
+
+def ocr_language_candidates(code: str) -> tuple[str, ...]:
+    """Idiomas de reconocimiento aceptables para leer ``code``, del mejor al peor."""
+    return _OCR_FALLBACKS.get(code, (code,))

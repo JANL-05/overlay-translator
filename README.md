@@ -5,14 +5,14 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
+Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial, en japonés o en inglés. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** `v1.2.0`. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local (también en dos pasos a través del inglés), los glosarios por juego (con importación desde VNDB), el historial de diálogos, la ventana principal, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** `v1.3.0`. Listos la captura de pantalla (también en juegos con animación), el overlay con selector de región y atajos, el OCR de japonés e inglés, la traducción con DeepL, Google, un LLM o NLLB local (también en dos pasos a través del inglés), los glosarios por juego (con importación desde VNDB), el historial de diálogos, la ventana principal, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
 - Captura de pantalla por GPU (Windows Graphics Capture / DXGI) con detección de cambios por hash: si la pantalla no cambia, no se procesa nada.
-- OCR intercambiable, optimizado para **japonés**: RapidOCR (modelos PP-OCR en ONNX), Windows OCR y Tesseract.
+- OCR intercambiable, optimizado para **japonés** y compatible con **inglés**: RapidOCR (modelos PP-OCR en ONNX), Windows OCR y Tesseract.
 - Traducción intercambiable: modelo local offline (NLLB-200 vía CTranslate2), APIs en la nube (DeepL, Google) o cualquier LLM compatible con OpenAI (OpenAI, Ollama, LM Studio), con caché en memoria.
 - Overlay transparente, click-through y excluido de la propia captura; compatible con *Borderless Windowed*.
 - Selector de región, hotkeys globales, historial de diálogos y estilo de texto configurable.
@@ -134,13 +134,26 @@ Si algo falla, el registro está en `%LOCALAPPDATA%\overlay-translator\Logs\over
 
 La ventana no aparece en las capturas, así que el OCR nunca la lee.
 
+### Idioma del juego
+
+En la ventana principal, **Idioma del juego** elige entre **japonés** e **inglés** (también en **Configurar traducción…**). El cambio se aplica al momento: el OCR y la traducción se reinician con el nuevo idioma.
+
+- **RapidOCR** lee el inglés con el mismo modelo incluido, sin descargar nada.
+- **Windows OCR** usa cualquier reconocedor de alfabeto latino instalado: en un Windows en español o en inglés no hace falta instalar nada.
+- Con un juego en inglés no se aplican el filtro de furigana ni la detección de texto vertical, y **Importar de VNDB…** se desactiva. Las **Sugerencias…** usan reglas para inglés: nombres antes de «:» al empezar una línea, nombres tras *Lord*, *Captain*, *Mr.*… y nombres propios en mayúscula a mitad de frase.
+- La traducción en dos pasos no tiene sentido si el juego ya está en inglés, así que se omite.
+
+Muchos juegos en inglés usan fuentes pixeladas o decorativas. Si el OCR falla, prueba **Ajustes… → OCR** (más escala, escala de grises) o el modelo **RapidOCR preciso** (más lento: ver [Motor OCR](#motor-ocr)).
+
+En juegos con animación (personajes, partículas o un fondo en movimiento) la región nunca deja de cambiar. En vez de esperar a que se detenga, se lee como mucho cada segundo (**Ajustes… → Rendimiento → Si la imagen no deja de cambiar, leer cada**). Para que vaya más rápido y gaste menos CPU, selecciona solo el cuadro de diálogo, no toda la pantalla del juego.
+
 ### Glosarios
 
 Un glosario fija cómo se traducen los nombres y términos de un juego: que 「桜」 sea siempre *Sakura* y no «cerezo», o que 「先輩」 quede como *senpai*. Crea uno por juego y elige el activo en la ventana principal (**Glosario**).
 
 - **Editar…** (o **Glosarios…** en la bandeja) abre la lista de términos: original, traducción y una nota opcional («protagonista», «ciudad») que ayuda al LLM.
 - En el **Historial**, selecciona una frase y pulsa **Añadir al glosario…**: el término llega prerrellenado; recórtalo para dejar solo el nombre.
-- **Sugerencias…** propone términos sacados del historial: nombres antes de さん, くん, 様…, nombres que aparecen solos como hablante y palabras en katakana repetidas. Cada una muestra una frase de ejemplo con su traducción para que elijas la forma correcta. Lo que no te sirva, márcalo con **Ignorar** y no volverá a salir en ese glosario.
+- **Sugerencias…** propone términos sacados del historial: nombres antes de さん, くん, 様…, nombres que aparecen solos como hablante y palabras en katakana repetidas (en inglés, las reglas de [Idioma del juego](#idioma-del-juego)). Cada una muestra una frase de ejemplo con su traducción para que elijas la forma correcta. Lo que no te sirva, márcalo con **Ignorar** y no volverá a salir en ese glosario.
 - **Importar de VNDB…** busca el juego en [VNDB](https://vndb.org) por su título (romaji, inglés o japonés) y trae los nombres de sus personajes: nombre completo, apellido, nombre y alias. Marca los que quieras, elige el glosario (por defecto, uno con el título del juego) y pulsa **Importar**. Los términos que ya tenías se conservan salvo que marques **Sobrescribir**. Después puedes exportarlo a CSV como cualquier otro glosario. Necesita conexión a internet; solo se envía el texto de búsqueda. Datos de VNDB bajo licencia [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).
 - **Importar CSV…** / **Exportar CSV…**: columnas `original`, `traduccion`, `nota` (la cabecera es opcional). Desde Excel, guarda como *CSV UTF-8*.
 
@@ -153,10 +166,10 @@ En la bandeja, **Motor OCR** permite elegir:
 | Opción | Cuándo usarla |
 |---|---|
 | RapidOCR rápido (PP-OCRv6 small) | Por defecto. Incluido en el paquete, lee texto horizontal y vertical. |
-| RapidOCR preciso (PP-OCRv6 medium) | Fuentes pequeñas o muy estilizadas. Se descarga la primera vez (unos 80 MB) en `%LOCALAPPDATA%\overlay-translator\models`. |
+| RapidOCR preciso (PP-OCRv6 medium) | Fuentes pequeñas o muy estilizadas. Se descarga la primera vez (unos 140 MB) en `%LOCALAPPDATA%\overlay-translator\models`. En CPU es unas 20 veces más lento que el rápido (varios segundos por lectura en una región grande): úsalo con una región pequeña o con DirectML. |
 | Windows OCR | Equipos muy modestos. No lee texto vertical. |
 
-Windows OCR necesita el paquete de reconocimiento japonés. Para instalarlo, abre PowerShell **como administrador**:
+Para juegos en japonés, Windows OCR necesita el paquete de reconocimiento japonés. Para instalarlo, abre PowerShell **como administrador**:
 
 ```powershell
 Add-WindowsCapability -Online -Name "Language.OCR~~~ja-JP~0.0.1.0"
@@ -168,7 +181,7 @@ En el modo **Sobre el texto original**, **Copiar colores del texto original** (e
 
 ### Traducción
 
-En la bandeja, **Traducción** elige el motor. Mientras llega la traducción, el overlay muestra el japonés reconocido.
+En la bandeja, **Traducción** elige el motor. Mientras llega la traducción, el overlay muestra el texto original reconocido.
 
 | Motor | Qué necesita | Notas |
 |---|---|---|
@@ -176,7 +189,7 @@ En la bandeja, **Traducción** elige el motor. Mientras llega la traducción, el
 | Google Translate | Clave de [Cloud Translation](https://cloud.google.com/translate) | De pago por carácter tras el crédito gratuito. |
 | LLM | Un servidor compatible con OpenAI y un modelo | OpenAI necesita clave; Ollama y LM Studio funcionan en local sin clave. |
 | NLLB local | Nada (descarga unos 630 MB la primera vez) | Sin conexión, en CPU con 2 hilos. Licencia del modelo CC-BY-NC 4.0: solo uso no comercial. |
-| Desactivada | — | Muestra solo el texto japonés. |
+| Desactivada | — | Muestra solo el texto original. |
 
 Las claves, el idioma de destino y el servidor LLM se configuran en **Traducción → Configurar traducción…**. Las claves se guardan cifradas en el **Administrador de credenciales de Windows** y nunca en `settings.json`. También se pueden pasar por variable de entorno, que tiene prioridad:
 
@@ -271,6 +284,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 | `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
 | `1.2.0` | Glosarios por juego (manual, historial, CSV, sugerencias y VNDB) y traducción en dos pasos | ✅ |
+| `1.3.0` | Juegos en inglés (OCR, sugerencias y reglas por idioma) y lectura en juegos con animación | ✅ |
 
 ## Licencia
 

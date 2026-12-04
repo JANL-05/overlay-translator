@@ -6,6 +6,26 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-04
+
+### Added
+
+- **Juegos en inglés**: nuevo selector *Idioma del juego* (japonés o inglés) en la ventana principal y en Configurar traducción….
+  - RapidOCR lee el inglés con el mismo modelo incluido: no se descarga nada.
+  - Windows OCR usa cualquier reconocedor de alfabeto latino instalado (un Windows en español no necesita instalar nada).
+  - Las sugerencias de términos tienen reglas para inglés: hablantes («Elder: …»), nombres tras tratamientos (*Lord*, *Captain*, *Mr.*) y nombres propios en mayúscula.
+  - En inglés no se aplican el filtro de furigana ni la detección de texto vertical, y la importación desde VNDB se desactiva.
+- ADR-0011.
+- El diagnóstico en pantalla muestra cuántas capturas se enviaron al OCR y cuántas sin estabilizarse.
+
+### Changed
+
+- El modelo «RapidOCR preciso» avisa en su nombre de que es lento en CPU.
+
+### Fixed
+
+- En juegos con animación el texto tardaba mucho en aparecer, o no aparecía: la región no se estabilizaba nunca y la captura no enviaba nada al OCR. Ahora se lee igualmente pasado un tiempo máximo (**Ajustes… → Rendimiento**, 1 s por defecto).
+
 ## [1.2.0] - 2026-12-03
 
 ### Added
@@ -184,7 +204,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Documentación inicial: README con diagrama de arquitectura, guía de contribución y ADR-0001 sobre el stack.
 - Punto de entrada `overlay-translator` con `--version` y `--log-level`.
 
-[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/JANL-05/overlay-translator/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/JANL-05/overlay-translator/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/JANL-05/overlay-translator/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/JANL-05/overlay-translator/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/JANL-05/overlay-translator/compare/v0.6.0...v1.0.0

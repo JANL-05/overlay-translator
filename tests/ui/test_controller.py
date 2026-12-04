@@ -74,9 +74,11 @@ class OcrRecorder:
 
     def __init__(self) -> None:
         self.requested: list[OcrSettings] = []
+        self.languages: list[str] = []
 
-    def __call__(self, settings: OcrSettings) -> OcrEngine:
+    def __call__(self, settings: OcrSettings, language: str) -> OcrEngine:
         self.requested.append(settings)
+        self.languages.append(language)
         return FakeOcrEngine()
 
 
@@ -181,6 +183,7 @@ def test_set_region_runs_capture_and_ocr(
     assert text is not None
     assert "scripted" in text
     assert "64x32" in text
+    assert "Enviadas al OCR" in text
     assert "fake-ocr" in text
 
 
@@ -313,7 +316,7 @@ def test_ocr_failure_is_shown_in_diagnostics(
 ) -> None:
     del qtbot
 
-    def broken(_settings: OcrSettings) -> OcrEngine:
+    def broken(_settings: OcrSettings, _language: str) -> OcrEngine:
         from overlay_translator.ocr import OcrEngineUnavailableError  # noqa: PLC0415
 
         msg = "falta el idioma"
@@ -625,7 +628,7 @@ def test_translator_choice_restarts_only_translation(
     )
     text = controller.diagnostics_text()
     assert text is not None
-    assert "solo japonés" in text
+    assert "solo texto original" in text
 
 
 def test_unknown_translator_is_ignored(controller: AppController, store: SettingsStore) -> None:
@@ -861,3 +864,40 @@ def test_closing_main_window_keeps_app_in_tray(
     assert notes == ["Overlay Translator sigue activo"], "el aviso sale una sola vez"
     controller.tray.show_window_requested.emit()
     assert controller.main_window.isVisible()
+
+
+def test_game_language_restarts_ocr_and_updates_windows(
+    qtbot: QtBot, controller: AppController, ocr_recorder: OcrRecorder, store: SettingsStore
+) -> None:
+    controller.set_region(REGION)
+    qtbot.waitUntil(lambda: controller.last_result is not None, timeout=3000)
+    controller.show_glossary()
+    window = controller.glossary_window
+    assert window is not None
+    assert ocr_recorder.languages == ["ja"]
+
+    controller.main_window.source_language_selected.emit("en")
+
+    qtbot.waitUntil(lambda: ocr_recorder.languages == ["ja", "en"], timeout=3000)
+    translation = store.load().translation
+    assert (translation.source_language, translation.target_language) == ("en", "es")
+    assert controller.main_window.source_combo.currentData() == "en"
+    assert window.source_language == "en"
+
+    controller.set_source_language("fr")
+    controller.set_source_language("en")
+    assert controller.settings.translation.source_language == "en"
+    assert ocr_recorder.languages == ["ja", "en"]
+
+
+def test_settings_dialog_language_change_restarts_ocr(
+    qtbot: QtBot, controller: AppController, ocr_recorder: OcrRecorder
+) -> None:
+    controller.set_region(REGION)
+    qtbot.waitUntil(lambda: controller.last_result is not None, timeout=3000)
+    settings = controller.settings
+    english = settings.model_copy(update={"translation": settings.translation.with_source("en")})
+
+    controller.apply_settings(english)
+
+    qtbot.waitUntil(lambda: ocr_recorder.languages[-1:] == ["en"], timeout=3000)

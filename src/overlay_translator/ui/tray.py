@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
+from overlay_translator.config.languages import uses_furigana
 from overlay_translator.config.settings import (
     DisplayMode,
     OcrEngineName,
@@ -47,7 +48,7 @@ OCR_CHOICES: Final[tuple[tuple[str, str, OcrEngineName, OcrModelSize], ...]] = (
     ),
     (
         "rapidocr_medium",
-        "RapidOCR preciso (PP-OCRv6 medium, se descarga)",
+        "RapidOCR preciso (PP-OCRv6 medium, lento en CPU)",
         OcrEngineName.RAPIDOCR,
         OcrModelSize.MEDIUM,
     ),
@@ -57,7 +58,7 @@ OCR_CHOICES: Final[tuple[tuple[str, str, OcrEngineName, OcrModelSize], ...]] = (
 
 # Opciones del submenú "Traducción": (motor, texto).
 TRANSLATION_CHOICES: Final[tuple[tuple[TranslatorName, str], ...]] = (
-    (TranslatorName.OFF, "Desactivada (solo japonés)"),
+    (TranslatorName.OFF, "Desactivada (solo texto original)"),
     (TranslatorName.DEEPL, "DeepL (nube, recomendado)"),
     (TranslatorName.GOOGLE, "Google Translate (nube)"),
     (TranslatorName.LLM, "LLM: OpenAI, Ollama, LM Studio…"),
@@ -269,6 +270,7 @@ class TrayMenu(QObject):
         _set_checked_silently(self.match_colors_action, settings.overlay.match_text_colors)
         self._ocr_actions[ocr_choice_key(settings.ocr.engine, settings.ocr.model)].setChecked(True)
         _set_checked_silently(self.furigana_action, settings.ocr.filter_furigana)
+        self.furigana_action.setEnabled(uses_furigana(settings.translation.source_language))
         self._translation_actions[settings.translation.engine].setChecked(True)
 
     def set_overlay_visible(self, visible: bool) -> None:

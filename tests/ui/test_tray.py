@@ -97,3 +97,12 @@ def test_glossary_action_requests_window(qtbot: QtBot) -> None:
     tray = TrayMenu(AppSettings())
     with qtbot.waitSignal(tray.glossary_requested):
         tray.glossary_action.trigger()
+
+
+def test_furigana_action_only_for_japanese(qtbot: QtBot) -> None:
+    del qtbot
+    tray = TrayMenu(AppSettings())
+    assert tray.furigana_action.isEnabled()
+
+    tray.apply_settings(AppSettings(translation=TranslationSettings().with_source("en")))
+    assert not tray.furigana_action.isEnabled()

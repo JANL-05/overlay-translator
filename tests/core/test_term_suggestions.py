@@ -96,3 +96,45 @@ def test_full_history_is_fast() -> None:
     assert {s.source for s in suggestions} >= {"アリス", "テレビ", "桜井"}
     # Margen amplio para máquinas de CI lentas; en un equipo normal tarda unos 50 ms.
     assert elapsed < 1.5
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Elder: Our village was attacked by Lord Varkas.",
+            {"Elder": SuggestionKind.SPEAKER, "Varkas": SuggestionKind.HONORIFIC},
+        ),
+        ("[Mira]: Over here!", {"Mira": SuggestionKind.SPEAKER}),
+        (
+            "You must reach the Iron Keep, Alice.",
+            {
+                "Iron Keep": SuggestionKind.CAPITALIZED,
+                "Alice": SuggestionKind.CAPITALIZED,
+            },
+        ),
+        ("The Iron Keep is north.", {"Iron Keep": SuggestionKind.CAPITALIZED}),
+        ("Captain Reyes's ship sails today.", {"Reyes": SuggestionKind.HONORIFIC}),
+        (
+            "Use a Potion to restore HP.",
+            {
+                "Potion": SuggestionKind.CAPITALIZED,
+                "HP": SuggestionKind.CAPITALIZED,
+            },
+        ),
+        ("See you on Friday, I promise. OK?", {}),
+        ("Items", {}),
+        ('"Run!" said Mira\'s brother.', {"Mira": SuggestionKind.CAPITALIZED}),
+    ],
+)
+def test_find_candidates_in_english(text: str, expected: dict[str, SuggestionKind]) -> None:
+    assert find_candidates(text, "en") == expected
+
+
+def test_english_suggestions_use_english_rules() -> None:
+    entries = [entry("Elder: Welcome."), entry("Elder: Be careful."), entry("アリスさん")]
+
+    suggestions = suggest_terms(entries, language="en")
+
+    assert [(s.source, s.kinds_label, s.count) for s in suggestions] == [("Elder", "hablante", 2)]
+    assert suggest_terms(entries) == []

@@ -103,6 +103,10 @@ Escribe solo el hilo de traducción, cada hilo con su propia conexión y en modo
 
 `PivotTranslator` (`translators/pivot.py`) encadena dos motores (origen → inglés → destino) y se presenta como un `Translator` más, así que el hilo de traducción no distingue entre un paso y dos. El primer paso se guarda en la caché con la clave de su motor (`bind_cache`), el glosario se aplica en el primero y se conserva en el segundo, y la versión intermedia llega al historial con `Translator.intermediate`. Ver [ADR-0010](adr/0010-traduccion-en-dos-pasos.md).
 
+## Idioma del juego
+
+`translation.source_language` (japonés o inglés) es el único ajuste de idioma de origen. El controlador lo pasa a la fábrica del OCR y a `OcrWorker`. RapidOCR solo cambia `Rec.lang_type` sobre el mismo modelo multilingüe; Windows OCR elige un reconocedor instalado compatible (`pick_language`). El worker desactiva furigana y texto vertical fuera del japonés. Las sugerencias de términos y el botón de VNDB también dependen del idioma. Ver [ADR-0011](adr/0011-juegos-en-ingles.md).
+
 ## Ajustes
 
 `SettingsDialog` reúne cinco pestañas que solo leen y escriben controles. Al aceptar, la ventana valida un `AppSettings` completo y el controlador compara sección por sección:

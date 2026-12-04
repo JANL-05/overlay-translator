@@ -43,10 +43,17 @@ def run_worker(slot: LatestSlot[Frame]) -> Iterator[Callable[..., CaptureWorker]
     workers: list[CaptureWorker] = []
 
     def start(
-        backend_factory: Callable[[], ScriptedBackend], settle_time_s: float = 0.15
+        backend_factory: Callable[[], ScriptedBackend],
+        settle_time_s: float = 0.15,
+        max_wait_s: float = 1.0,
     ) -> CaptureWorker:
         worker = CaptureWorker(
-            backend_factory, REGION, slot, target_fps=FAST_FPS, settle_time_s=settle_time_s
+            backend_factory,
+            REGION,
+            slot,
+            target_fps=FAST_FPS,
+            settle_time_s=settle_time_s,
+            max_wait_s=max_wait_s,
         )
         workers.append(worker)
         worker.start()
@@ -101,6 +108,38 @@ class TestCaptureWorker:
         assert frame is not None
         assert int(frame.image[0, 0, 0]) == 225  # el estado final, no uno intermedio
 
+    def test_animated_region_is_read_after_max_wait(
+        self, run_worker: Callable[..., CaptureWorker], slot: LatestSlot[Frame]
+    ) -> None:
+        # Un juego animado: la imagen cambia en todos los fotogramas y nunca se estabiliza.
+        animation: list[int | CaptureError | None] = [
+            value % 250 for value in range(0, 100_000, 25)
+        ]
+        worker = run_worker(lambda: ScriptedBackend(animation), settle_time_s=0.05, max_wait_s=0.1)
+        assert wait_until(lambda: worker.stats().published >= 2)
+        stats = worker.stats()
+        assert stats.forced == stats.published
+        assert slot.take(timeout=0) is not None
+
+    def test_without_max_wait_an_animated_region_is_never_read(
+        self, run_worker: Callable[..., CaptureWorker]
+    ) -> None:
+        animation: list[int | CaptureError | None] = [
+            value % 250 for value in range(0, 100_000, 25)
+        ]
+        worker = run_worker(lambda: ScriptedBackend(animation), settle_time_s=0.05, max_wait_s=0)
+        assert wait_until(lambda: worker.stats().changed_frames > 50)
+        assert worker.stats().published == 0
+
+    def test_typewriter_is_not_forced_when_it_settles_in_time(
+        self, run_worker: Callable[..., CaptureWorker]
+    ) -> None:
+        worker = run_worker(
+            lambda: ScriptedBackend(list(range(0, 250, 25))), settle_time_s=0.05, max_wait_s=5
+        )
+        assert wait_until(lambda: worker.stats().published >= 1)
+        assert worker.stats().forced == 0
+
     def test_no_new_frame_is_not_published(self, run_worker: Callable[..., CaptureWorker]) -> None:
         worker = run_worker(lambda: ScriptedBackend([None]), settle_time_s=0.0)
         assert wait_until(lambda: worker.stats().grabs > 20)
@@ -153,9 +192,11 @@ class TestCaptureWorker:
         assert isinstance(worker.failure, CaptureBackendUnavailableError)
         assert worker.backend_name is None
 
-    @pytest.mark.parametrize(("fps", "settle"), [(0.0, 0.1), (30.0, -1.0)])
+    @pytest.mark.parametrize(
+        ("fps", "settle", "max_wait"), [(0.0, 0.1, 1.0), (30.0, -1.0, 1.0), (30.0, 0.1, -1.0)]
+    )
     def test_rejects_invalid_parameters(
-        self, slot: LatestSlot[Frame], fps: float, settle: float
+        self, slot: LatestSlot[Frame], fps: float, settle: float, max_wait: float
     ) -> None:
         with pytest.raises(ValueError, match="debe"):
             CaptureWorker(
@@ -164,4 +205,5 @@ class TestCaptureWorker:
                 slot,
                 target_fps=fps,
                 settle_time_s=settle,
+                max_wait_s=max_wait,
             )

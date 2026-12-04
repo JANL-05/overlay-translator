@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from overlay_translator.config.languages import LANGUAGES
+from overlay_translator.config.languages import LANGUAGES, SOURCE_LANGUAGES
 from overlay_translator.config.secrets import SecretName
 from overlay_translator.config.settings import TranslatorName
 from overlay_translator.translators.llm import LM_STUDIO_URL, OLLAMA_URL, OPENAI_URL
@@ -47,8 +47,8 @@ SECRET_LABELS: Final[dict[SecretName, str]] = {
     SecretName.LLM: "Clave del LLM",
 }
 PIVOT_HINT: Final = (
-    "El primer motor traduce del japonés al inglés y el de arriba, del inglés al "
-    "idioma de destino. Úsalo para aprovechar el motor más fuerte en japonés "
+    "El primer motor traduce del idioma del juego al inglés y el de arriba, del inglés "
+    "al idioma de destino. Úsalo para aprovechar el motor más fuerte en japonés "
     "(un LLM, DeepL) aunque otro dé mejor español."
 )
 STORED_PLACEHOLDER: Final = "guardada · escribe para sustituirla"
@@ -111,18 +111,21 @@ class TranslationPage(QWidget):
         for engine, label in TRANSLATION_CHOICES:
             self.engine_combo.addItem(label, engine.value)
         self.engine_combo.setCurrentIndex(max(self.engine_combo.findData(current.engine.value), 0))
-        self.target_combo = QComboBox(self)
-        for code, entry in LANGUAGES.items():
-            if code != current.source_language:
-                self.target_combo.addItem(entry.label, code)
-        self.target_combo.setCurrentIndex(
-            max(self.target_combo.findData(current.target_language), 0)
+        self.source_combo = QComboBox(self)
+        for code in SOURCE_LANGUAGES:
+            self.source_combo.addItem(LANGUAGES[code].label, code)
+        self.source_combo.setCurrentIndex(
+            max(self.source_combo.findData(current.source_language), 0)
         )
+        self.target_combo = QComboBox(self)
+        self._fill_targets(current.source_language, current.target_language)
+        self.source_combo.currentIndexChanged.connect(self._on_source_changed)
         self.context_spin = QSpinBox(self)
         self.context_spin.setRange(0, 20)
         self.context_spin.setValue(current.context_lines)
         self.context_spin.setToolTip("Bloques anteriores que se envían como contexto (DeepL, LLM)")
         general = QFormLayout()
+        general.addRow("Idioma del juego", self.source_combo)
         general.addRow("Motor", self.engine_combo)
         general.addRow("Traducir al", self.target_combo)
         general.addRow("Líneas de contexto", self.context_spin)
@@ -150,6 +153,27 @@ class TranslationPage(QWidget):
         layout.addWidget(self._build_llm_box(current.llm))
         layout.addStretch(1)
 
+    def _fill_targets(self, source: str, selected: str) -> None:
+        """Idiomas de destino: todos menos el del juego."""
+        self.target_combo.blockSignals(True)
+        self.target_combo.clear()
+        for code, entry in LANGUAGES.items():
+            if code != source:
+                self.target_combo.addItem(entry.label, code)
+        fallback = self.target_combo.findData("es" if source != "es" else "en")
+        index = self.target_combo.findData(selected)
+        self.target_combo.setCurrentIndex(index if index >= 0 else max(fallback, 0))
+        self.target_combo.blockSignals(False)
+
+    def _on_source_changed(self, _index: int) -> None:
+        self._fill_targets(self.source, str(self.target_combo.currentData()))
+        self._update_pivot()
+
+    @property
+    def source(self) -> str:
+        """Idioma del juego elegido."""
+        return str(self.source_combo.currentData())
+
     def _build_pivot_box(self, current: TranslationSettings) -> QGroupBox:
         box = QGroupBox("Traducción en dos pasos", self)
         form = QFormLayout(box)
@@ -167,8 +191,9 @@ class TranslationPage(QWidget):
         hint.setWordWrap(True)
         self.pivot_warning = QLabel(box)
         self.pivot_warning.setWordWrap(True)
+        self.pivot_engine_label = QLabel(box)
         form.addRow(self.pivot_check)
-        form.addRow(f"Primer paso (japonés → {pivot})", self.pivot_engine_combo)
+        form.addRow(self.pivot_engine_label, self.pivot_engine_combo)
         form.addRow(hint)
         form.addRow(self.pivot_warning)
         self.pivot_check.toggled.connect(self._update_pivot)
@@ -179,6 +204,9 @@ class TranslationPage(QWidget):
         return box
 
     def _update_pivot(self, *_args: object) -> None:
+        pivot = LANGUAGES[self._current.pivot.language].label.lower()
+        source = LANGUAGES[self.source].label.lower()
+        self.pivot_engine_label.setText(f"Primer paso ({source} → {pivot})")
         enabled = self.pivot_check.isChecked()
         self.pivot_engine_combo.setEnabled(enabled)
         self.pivot_warning.setText(self.pivot_warning_text() if enabled else "")
@@ -190,6 +218,8 @@ class TranslationPage(QWidget):
         pivot = self._current.pivot.language
         if second is TranslatorName.OFF:
             return "Con la traducción desactivada no se usa ningún paso."
+        if self.source == pivot:
+            return "El juego ya está en el idioma intermedio: se traducirá en un solo paso."
         if str(self.target_combo.currentData()) == pivot:
             return "El destino ya es el idioma intermedio: se traducirá en un solo paso."
         if first is TranslatorName.NLLB and second is TranslatorName.NLLB:
@@ -243,6 +273,7 @@ class TranslationPage(QWidget):
         }
         return {
             "engine": TranslatorName(str(self.engine_combo.currentData())),
+            "source_language": self.source,
             "target_language": str(self.target_combo.currentData()),
             "context_lines": self.context_spin.value(),
             "llm": self._current.llm.model_dump() | llm,
