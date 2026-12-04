@@ -712,6 +712,7 @@ class AppController(QObject):
             frames,
             target_fps=capture.target_fps,
             settle_time_s=capture.settle_time_s,
+            max_wait_s=capture.max_wait_s,
         )
         self._capture_backend = backend
         self._frames = frames
@@ -842,7 +843,8 @@ class AppController(QObject):
         backend = capture.backend_name or "iniciando…"
         parts = [
             f"Captura {backend} · {region.width}x{region.height} px · "
-            f"p95 {stats.grab_latency.p95_ms:.1f} ms · errores {stats.errors}"
+            f"p95 {stats.grab_latency.p95_ms:.1f} ms · errores {stats.errors}",
+            f"Enviadas al OCR {stats.published} · sin estabilizar {stats.forced}",
         ]
         ocr = self._ocr
         if ocr is not None:

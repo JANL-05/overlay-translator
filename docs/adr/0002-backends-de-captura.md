@@ -18,6 +18,7 @@ La captura es la primera etapa del pipeline y se ejecuta decenas de veces por se
 3. **Interfaz `CaptureBackend`**, una clase abstracta de la que dependen el resto de los módulos; ninguno conoce las librerías concretas.
 4. **Detección de cambios en dos fases**: primero un hash xxh3 de una miniatura y después una diferencia tolerante contra la última imagen aceptada.
 5. **Espera de estabilización** (`settle_time_s`, 150 ms por defecto) antes de publicar un fotograma, para no lanzar el OCR por cada letra de un texto que aparece progresivamente.
+   La espera tiene un límite (`max_wait_s`, 1 s por defecto, añadido en 1.3.0). En un juego con animación la región cambia en todos los fotogramas y nunca se estabiliza; sin el límite, el OCR no recibiría nada hasta que la escena se detuviera.
 6. **Buzón "el último gana"** (`LatestSlot`) entre captura y OCR, en lugar de una cola.
 
 ## Alternativas consideradas

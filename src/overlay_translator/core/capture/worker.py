@@ -80,6 +80,8 @@ class CaptureStats:
     new_frames: int
     changed_frames: int
     published: int
+    forced: int
+    """Publicaciones hechas sin que la imagen se estabilizara (límite ``max_wait_s``)."""
     errors: int
     grab_latency: LatencySummary
 
@@ -91,6 +93,12 @@ class CaptureWorker(threading.Thread):
     **estabilice** durante ``settle_time_s`` antes de publicarla. En los juegos, el
     texto de los diálogos suele aparecer letra a letra; sin esta espera se
     lanzaría el OCR en cada letra nueva.
+
+    La espera tiene un límite, ``max_wait_s``: en un juego con animación (personajes
+    que se mueven, partículas, un fondo animado) la región cambia en *todos* los
+    fotogramas y nunca llegaría a estabilizarse, así que el OCR no recibiría nada.
+    Pasado ese tiempo se publica el último fotograma aunque siga cambiando. ``0``
+    desactiva el límite.
 
     El backend se construye dentro del hilo mediante ``backend_factory`` porque
     GDI y COM ligan sus recursos al hilo que los crea.
@@ -104,6 +112,7 @@ class CaptureWorker(threading.Thread):
         *,
         target_fps: float = 30.0,
         settle_time_s: float = 0.15,
+        max_wait_s: float = 1.0,
         detector: FrameChangeDetector | None = None,
     ) -> None:
         if target_fps <= 0:
@@ -112,11 +121,15 @@ class CaptureWorker(threading.Thread):
         if settle_time_s < 0:
             msg = "settle_time_s debe ser >= 0"
             raise ValueError(msg)
+        if max_wait_s < 0:
+            msg = "max_wait_s debe ser >= 0"
+            raise ValueError(msg)
         super().__init__(name="capture", daemon=True)
         self._backend_factory = backend_factory
         self._output = output
         self._interval_s = 1.0 / target_fps
         self._settle_time_s = settle_time_s
+        self._max_wait_s = max_wait_s
         self._detector = detector or FrameChangeDetector()
 
         self._region = region
@@ -132,6 +145,7 @@ class CaptureWorker(threading.Thread):
         self._new_frames = 0
         self._changed_frames = 0
         self._published = 0
+        self._forced = 0
         self._errors = 0
 
     # ------------------------------------------------------------ API pública
@@ -175,6 +189,7 @@ class CaptureWorker(threading.Thread):
                 new_frames=self._new_frames,
                 changed_frames=self._changed_frames,
                 published=self._published,
+                forced=self._forced,
                 errors=self._errors,
                 grab_latency=self._latency.summary(),
             )
@@ -206,6 +221,8 @@ class CaptureWorker(threading.Thread):
         active_region = self.region
         pending: Frame | None = None
         last_change_at = 0.0
+        waiting_since = 0.0
+        warned_animation = False
         consecutive_errors = 0
         next_tick = time.perf_counter()
 
@@ -214,6 +231,7 @@ class CaptureWorker(threading.Thread):
             if region != active_region:
                 active_region = region
                 pending = None
+                warned_animation = False
                 self._detector.reset()
 
             started_ns = time.perf_counter_ns()
@@ -235,14 +253,18 @@ class CaptureWorker(threading.Thread):
             if changed:
                 last_change_at = now
             if frame is not None and (changed or pending is not None):
+                if pending is None:
+                    waiting_since = now
                 pending = frame
             self._count_grab(got_frame=frame is not None, changed=changed)
 
-            if pending is not None and now - last_change_at >= self._settle_time_s:
-                self._output.put(pending)
-                pending = None
-                with self._counters_lock:
-                    self._published += 1
+            if pending is not None:
+                settled = now - last_change_at >= self._settle_time_s
+                forced = not settled and self._wait_expired(now - waiting_since)
+                if settled or forced:
+                    self._publish(pending, forced=forced, warn=forced and not warned_animation)
+                    warned_animation = warned_animation or forced
+                    pending = None
 
             next_tick += self._interval_s
             delay = next_tick - time.perf_counter()
@@ -254,6 +276,21 @@ class CaptureWorker(threading.Thread):
                 # Si vamos atrasados no intentamos recuperar los ticks perdidos:
                 # eso solo provocaría ráfagas de capturas.
                 next_tick = time.perf_counter()
+
+    def _wait_expired(self, waited_s: float) -> bool:
+        return self._max_wait_s > 0 and waited_s >= self._max_wait_s
+
+    def _publish(self, frame: Frame, *, forced: bool, warn: bool) -> None:
+        self._output.put(frame)
+        with self._counters_lock:
+            self._published += 1
+            self._forced += int(forced)
+        if warn:
+            logger.info(
+                "La región no deja de cambiar (¿animación?): se lee cada %.1f s "
+                "sin esperar a que se estabilice",
+                self._max_wait_s,
+            )
 
     def _count_grab(self, *, got_frame: bool, changed: bool) -> None:
         with self._counters_lock:

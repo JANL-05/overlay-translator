@@ -77,24 +77,7 @@ class PerformancePage(QWidget):
         self._ocr = ocr
         self._translation = translation
 
-        self.backend_combo = QComboBox(self)
-        for name, label in BACKEND_CHOICES:
-            self.backend_combo.addItem(label, name)
-        self.backend_combo.setCurrentIndex(max(self.backend_combo.findData(capture.backend), 0))
-        self.fps_spin = _double(1, 240, capture.target_fps, 5, " fps")
-        self.fps_spin.setToolTip(
-            "Capturas por segundo. Más no acelera la traducción: el OCR manda."
-        )
-        self.settle_spin = _double(0, 5, capture.settle_time_s, 0.05, " s")
-        self.settle_spin.setToolTip(
-            "Espera a que el texto deje de cambiar (p. ej. el efecto máquina de escribir) "
-            "antes de leerlo"
-        )
-        capture_box = QGroupBox("Captura", self)
-        capture_form = QFormLayout(capture_box)
-        capture_form.addRow("Método", self.backend_combo)
-        capture_form.addRow("Frecuencia", self.fps_spin)
-        capture_form.addRow("Espera hasta que el texto se estabilice", self.settle_spin)
+        capture_box = self._build_capture_box(capture)
 
         self.ocr_threads_spin = _int(1, 16, ocr.threads)
         self.nllb_threads_spin = _int(1, 16, translation.nllb_threads)
@@ -132,6 +115,34 @@ class PerformancePage(QWidget):
         layout.addWidget(updates_box)
         layout.addStretch(1)
 
+    def _build_capture_box(self, capture: CaptureSettings) -> QGroupBox:
+        self.backend_combo = QComboBox(self)
+        for name, label in BACKEND_CHOICES:
+            self.backend_combo.addItem(label, name)
+        self.backend_combo.setCurrentIndex(max(self.backend_combo.findData(capture.backend), 0))
+        self.fps_spin = _double(1, 240, capture.target_fps, 5, " fps")
+        self.fps_spin.setToolTip(
+            "Capturas por segundo. Más no acelera la traducción: el OCR manda."
+        )
+        self.settle_spin = _double(0, 5, capture.settle_time_s, 0.05, " s")
+        self.settle_spin.setToolTip(
+            "Espera a que el texto deje de cambiar (p. ej. el efecto máquina de escribir) "
+            "antes de leerlo"
+        )
+        self.max_wait_spin = _double(0, 10, capture.max_wait_s, 0.25, " s")
+        self.max_wait_spin.setSpecialValueText("Sin límite")
+        self.max_wait_spin.setToolTip(
+            "En juegos con animación la imagen nunca deja de cambiar: pasado este tiempo "
+            "se lee igualmente. Con «Sin límite» solo se lee cuando la imagen se detiene."
+        )
+        capture_box = QGroupBox("Captura", self)
+        capture_form = QFormLayout(capture_box)
+        capture_form.addRow("Método", self.backend_combo)
+        capture_form.addRow("Frecuencia", self.fps_spin)
+        capture_form.addRow("Espera hasta que el texto se estabilice", self.settle_spin)
+        capture_form.addRow("Si la imagen no deja de cambiar, leer cada", self.max_wait_spin)
+        return capture_box
+
     def _build_updates_box(self) -> QGroupBox:
         self.updates_check.setChecked(self._updates.check)
         self.updates_check.setToolTip(
@@ -156,6 +167,7 @@ class PerformancePage(QWidget):
                 "backend": self.backend_combo.currentData(),
                 "target_fps": self.fps_spin.value(),
                 "settle_time_s": self.settle_spin.value(),
+                "max_wait_s": self.max_wait_spin.value(),
             }
         )
         ocr = self._ocr.model_copy(update={"threads": self.ocr_threads_spin.value()})

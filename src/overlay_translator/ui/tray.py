@@ -48,7 +48,7 @@ OCR_CHOICES: Final[tuple[tuple[str, str, OcrEngineName, OcrModelSize], ...]] = (
     ),
     (
         "rapidocr_medium",
-        "RapidOCR preciso (PP-OCRv6 medium, se descarga)",
+        "RapidOCR preciso (PP-OCRv6 medium, lento en CPU)",
         OcrEngineName.RAPIDOCR,
         OcrModelSize.MEDIUM,
     ),

@@ -183,6 +183,7 @@ def test_set_region_runs_capture_and_ocr(
     assert text is not None
     assert "scripted" in text
     assert "64x32" in text
+    assert "Enviadas al OCR" in text
     assert "fake-ocr" in text
 
 

@@ -323,6 +323,9 @@ def test_performance_page_round_trip(qtbot: QtBot) -> None:
     assert page.backend_combo.currentData() == "mss"
     page.backend_combo.setCurrentIndex(page.backend_combo.findData("dxgi"))
     page.fps_spin.setValue(30)
+    assert page.max_wait_spin.value() == pytest.approx(1.0)
+    page.max_wait_spin.setValue(0)
+    assert page.max_wait_spin.text() == "Sin límite"
     page.cache_spin.setValue(1000)
     dialog.accept()
 
@@ -330,6 +333,7 @@ def test_performance_page_round_trip(qtbot: QtBot) -> None:
     assert result is not None
     assert result.settings.capture.backend == "dxgi"
     assert result.settings.capture.target_fps == pytest.approx(30)
+    assert result.settings.capture.max_wait_s == 0
     assert result.settings.translation.cache_size == 1000
 
 

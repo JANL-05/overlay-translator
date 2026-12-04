@@ -14,6 +14,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   - Las sugerencias de términos tienen reglas para inglés: hablantes («Elder: …»), nombres tras tratamientos (*Lord*, *Captain*, *Mr.*) y nombres propios en mayúscula.
   - En inglés no se aplican el filtro de furigana ni la detección de texto vertical, y la importación desde VNDB se desactiva.
 - ADR-0011.
+- El diagnóstico en pantalla muestra cuántas capturas se enviaron al OCR y cuántas sin estabilizarse.
+
+### Changed
+
+- El modelo «RapidOCR preciso» avisa en su nombre de que es lento en CPU.
+
+### Fixed
+
+- En juegos con animación el texto tardaba mucho en aparecer, o no aparecía: la región no se estabilizaba nunca y la captura no enviaba nada al OCR. Ahora se lee igualmente pasado un tiempo máximo (**Ajustes… → Rendimiento**, 1 s por defecto).
 
 ## [1.2.0] - 2026-12-03
 
