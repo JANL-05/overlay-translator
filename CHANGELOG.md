@@ -6,6 +6,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Added
+
+- **Juegos en inglés**: nuevo selector *Idioma del juego* (japonés o inglés) en la ventana principal y en Configurar traducción….
+  - RapidOCR lee el inglés con el mismo modelo incluido: no se descarga nada.
+  - Windows OCR usa cualquier reconocedor de alfabeto latino instalado (un Windows en español no necesita instalar nada).
+  - Las sugerencias de términos tienen reglas para inglés: hablantes («Elder: …»), nombres tras tratamientos (*Lord*, *Captain*, *Mr.*) y nombres propios en mayúscula.
+  - En inglés no se aplican el filtro de furigana ni la detección de texto vertical, y la importación desde VNDB se desactiva.
+- ADR-0011.
+
 ## [1.2.0] - 2026-12-03
 
 ### Added

@@ -115,3 +115,43 @@ def test_visual_novel_name_is_separate_and_keeps_colors(engine: RapidOcrEngine) 
     assert red > 200 and green > 160 and blue < 140  # amarillo
     assert min(dialogue.colors.foreground) > 200  # blanco
     assert max(dialogue.colors.background) < 60  # fondo oscuro de la caja
+
+
+def test_build_params_maps_game_language(tmp_path: Path) -> None:
+    from rapidocr import LangRec  # noqa: PLC0415
+
+    def rec(language: str) -> object:
+        return build_params(
+            model=OcrModelSize.SMALL,
+            device=OcrDevice.CPU,
+            threads=2,
+            min_score=0.5,
+            models_dir=tmp_path,
+            language=language,
+        )["Rec.lang_type"]
+
+    assert rec("ja") is LangRec.JAPAN
+    assert rec("en") is LangRec.EN
+
+
+def test_reads_english_with_bundled_model(tmp_path: Path) -> None:
+    image = load_bgra("english")
+    height, width = image.shape[:2]
+    frame = Frame(
+        image=image,
+        region=Region(0, 0, width, height),
+        captured_at_ns=0,
+        sequence=1,
+        backend="test",
+    )
+    with RapidOcrEngine(models_dir=tmp_path, language="en") as ocr:
+        worker = OcrWorker(lambda: ocr, LatestSlot(), LatestSlot(), OcrSettings(), language="en")
+        result = worker.process(ocr, frame)
+
+    assert [block.text for block in result.blocks] == [
+        "Elder",
+        "Welcome, traveler. Our village has been attacked by monsters lately. "
+        "Won't you lend us your strength?",
+    ]
+    assert all(block.orientation is TextOrientation.HORIZONTAL for block in result.blocks)
+    assert not list(tmp_path.iterdir())  # nada descargado: el modelo es el incluido

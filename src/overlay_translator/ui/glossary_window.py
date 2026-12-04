@@ -234,11 +234,14 @@ class GlossaryWindow(QWidget):
         history: HistoryStore | None = None,
         vndb: VndbSource | None = None,
         parent: QWidget | None = None,
+        *,
+        source_language: str = "ja",
     ) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle("Glosarios")
         self.resize(760, 520)
         self._store = store
+        self._source_language = source_language
         self._history = history
         self._vndb: VndbSource = vndb or VndbClient()
         self._terms: list[GlossaryTerm] = []
@@ -317,6 +320,7 @@ class GlossaryWindow(QWidget):
         self.vndb_button = QPushButton("Importar de VNDB…", self)
         self.vndb_button.setToolTip("Nombres de los personajes de una novela visual desde VNDB.org")
         self.vndb_button.clicked.connect(self.show_vndb_import)
+        self._update_vndb_button()
         row = QHBoxLayout()
         row.addWidget(self.add_button)
         row.addWidget(self.edit_button)
@@ -582,7 +586,7 @@ class GlossaryWindow(QWidget):
         except (HistoryError, GlossaryError) as error:
             self.status_label.setText(str(error))
             return []
-        return suggest_terms(entries, exclude=exclude)
+        return suggest_terms(entries, exclude=exclude, language=self._source_language)
 
     def add_suggestion(self, suggestion: TermSuggestion, parent: QWidget | None = None) -> bool:
         """Abre el diálogo de término con la sugerencia y su ejemplo."""
@@ -652,6 +656,27 @@ class GlossaryWindow(QWidget):
         """Diálogo de importación desde VNDB."""
         return VndbImportDialog(
             self._vndb, self._store.names(), on_import=self.import_vndb_terms, parent=self
+        )
+
+    @property
+    def source_language(self) -> str:
+        """Idioma del juego: decide las reglas de las sugerencias y si VNDB sirve."""
+        return self._source_language
+
+    def set_source_language(self, code: str) -> None:
+        """Cambia el idioma del juego (desde la ventana principal o los ajustes)."""
+        self._source_language = code
+        self._update_vndb_button()
+
+    def _update_vndb_button(self) -> None:
+        # VNDB trae los nombres originales en japonés: para un juego en otro idioma
+        # no habría nada que buscar en el texto.
+        japanese = self._source_language == "ja"
+        self.vndb_button.setEnabled(japanese)
+        self.vndb_button.setToolTip(
+            "Nombres de los personajes de una novela visual desde VNDB.org"
+            if japanese
+            else "Solo para juegos en japonés: VNDB da los nombres originales en japonés"
         )
 
     def show_vndb_import(self) -> None:

@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
+from overlay_translator.config.languages import can_be_vertical, uses_furigana
 from overlay_translator.core.models import Region
 from overlay_translator.ocr.base import OcrError, OcrResult, TextLine
 from overlay_translator.ocr.colors import estimate_colors
@@ -74,8 +75,14 @@ class OcrWorker(threading.Thread):
         source: LatestSlot[Frame],
         output: LatestSlot[OcrResult],
         settings: OcrSettings,
+        *,
+        language: str = "ja",
     ) -> None:
         super().__init__(name="ocr", daemon=True)
+        # Furigana y texto vertical solo existen en japonés (y chino/coreano en vertical):
+        # en otros idiomas esas reglas solo podrían quitar o girar texto válido.
+        self._remove_furigana = settings.filter_furigana and uses_furigana(language)
+        self._vertical = can_be_vertical(language)
         self._engine_factory = engine_factory
         self._source = source
         self._output = output
@@ -172,7 +179,8 @@ class OcrWorker(threading.Thread):
         blocks = build_blocks(
             lines,
             min_score=self._settings.min_score,
-            remove_furigana=self._settings.filter_furigana,
+            remove_furigana=self._remove_furigana,
+            vertical=self._vertical,
         )
         blocks = tuple(
             replace(block, colors=estimate_colors(frame.image, block.box, frame.region))

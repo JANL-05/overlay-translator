@@ -4,6 +4,8 @@ Por qué así:
 
 - **PP-OCRv6 small** viene incluido en el paquete de RapidOCR (~31 MB) y reconoce
   japonés, incluido el texto vertical: funciona sin conexión desde el primer uso.
+  Es un único modelo multilingüe: el inglés usa el mismo archivo y solo cambia
+  ``Rec.lang_type``, así que cambiar el idioma del juego no descarga nada.
 - **``Det.limit_type = "max"``**: el valor por defecto de RapidOCR (``"min"`` 736)
   amplía la imagen hasta que su lado *menor* mide 736 px; una franja de diálogo de
   1920x300 pasaría a ~4700x736 y cada lectura tardaría segundos. Limitando el lado
@@ -37,6 +39,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DETECTION_MAX_SIDE: Final = 960
+_REC_LANGUAGES: Final = {"ja": "japan", "en": "en"}
+"""Código ISO del juego → ``LangRec`` de RapidOCR."""
 
 
 class _RapidOutput(Protocol):
@@ -65,6 +69,7 @@ def build_params(
     threads: int,
     min_score: float,
     models_dir: Path,
+    language: str = "ja",
 ) -> dict[str, object]:
     """Parámetros de RapidOCR (claves con puntos, enums de ``rapidocr``)."""
     from rapidocr import LangRec, ModelType, OCRVersion  # noqa: PLC0415 - carga diferida
@@ -83,7 +88,7 @@ def build_params(
         "Det.limit_side_len": DETECTION_MAX_SIDE,
         "Rec.ocr_version": OCRVersion.PPOCRV6,
         "Rec.model_type": model_type,
-        "Rec.lang_type": LangRec.JAPAN,
+        "Rec.lang_type": LangRec(_REC_LANGUAGES.get(language, "japan")),
     }
     if model is OcrModelSize.MEDIUM:
         # El modelo medium no viene en el paquete: se descarga (con verificación
@@ -99,7 +104,7 @@ def _create_rapidocr(params: dict[str, object]) -> _RapidCallable:
 
 
 class RapidOcrEngine(OcrEngine):
-    """OCR japonés con PP-OCRv6 en CPU (o GPU vía DirectML)."""
+    """OCR con PP-OCRv6 (japonés o inglés) en CPU (o GPU vía DirectML)."""
 
     def __init__(
         self,
@@ -109,6 +114,7 @@ class RapidOcrEngine(OcrEngine):
         threads: int = 2,
         min_score: float = 0.5,
         models_dir: Path,
+        language: str = "ja",
     ) -> None:
         super().__init__(name=f"rapidocr-{model.value}")
         if device is OcrDevice.DIRECTML:
@@ -117,7 +123,12 @@ class RapidOcrEngine(OcrEngine):
                 "RapidOCR avisa y usa la CPU"
             )
         params = build_params(
-            model=model, device=device, threads=threads, min_score=min_score, models_dir=models_dir
+            model=model,
+            device=device,
+            threads=threads,
+            min_score=min_score,
+            models_dir=models_dir,
+            language=language,
         )
         try:
             self._engine = _create_rapidocr(params)
@@ -126,7 +137,13 @@ class RapidOcrEngine(OcrEngine):
             if model is OcrModelSize.MEDIUM:
                 msg += ". ¿Hay conexión para descargar el modelo la primera vez?"
             raise OcrEngineUnavailableError(msg) from exc
-        logger.info("RapidOCR listo: PP-OCRv6 %s, %s, %d hilos", model.value, device.value, threads)
+        logger.info(
+            "RapidOCR listo: PP-OCRv6 %s (%s), %s, %d hilos",
+            model.value,
+            language,
+            device.value,
+            threads,
+        )
 
     def _recognize(self, image: OcrImage) -> list[TextLine]:
         try:

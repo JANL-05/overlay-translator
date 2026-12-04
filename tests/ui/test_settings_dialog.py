@@ -233,6 +233,33 @@ def test_pivot_round_trip_and_warnings(qtbot: QtBot) -> None:
     assert page.pivot_warning.text() == ""
 
 
+def test_game_language_updates_targets_and_pivot(qtbot: QtBot) -> None:
+    dialog = make(qtbot, tab="translation")
+    page = dialog.translation
+    targets = [page.target_combo.itemData(i) for i in range(page.target_combo.count())]
+    assert "ja" not in targets
+    assert "en" in targets
+    page.target_combo.setCurrentIndex(page.target_combo.findData("en"))
+    page.pivot_check.setChecked(True)
+    assert page.pivot_engine_label.text() == "Primer paso (japonés → inglés)"
+
+    page.source_combo.setCurrentIndex(page.source_combo.findData("en"))
+
+    targets = [page.target_combo.itemData(i) for i in range(page.target_combo.count())]
+    assert "en" not in targets
+    assert "ja" in targets
+    assert page.target_combo.currentData() == "es"
+    assert page.pivot_engine_label.text() == "Primer paso (inglés → inglés)"
+    assert "ya está en el idioma intermedio" in page.pivot_warning.text()
+    dialog.accept()
+
+    result = dialog.result_value()
+    assert result is not None
+    translation = result.settings.translation
+    assert (translation.source_language, translation.target_language) == ("en", "es")
+    assert not translation.uses_pivot
+
+
 # ----------------------------------------------------------------------- OCR
 def test_ocr_page_round_trip(qtbot: QtBot) -> None:
     dialog = make(qtbot)

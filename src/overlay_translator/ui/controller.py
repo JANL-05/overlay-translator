@@ -6,7 +6,7 @@ propios y llega aquí por :class:`SlotBridge`::
     CaptureWorker ─▶ LatestSlot[Frame] ─▶ OcrWorker ─▶ LatestSlot[OcrResult]
         ─▶ TranslationWorker ─▶ LatestSlot[TranslatedResult] ─▶ overlay
 
-El overlay muestra primero el japonés reconocido y lo sustituye por la traducción
+El overlay muestra primero el texto reconocido y lo sustituye por la traducción
 en cuanto llega. Al aplicar ajustes solo se reinicia la etapa que cambia y las
 posteriores: un motor de traducción nuevo no corta la captura ni el OCR.
 
@@ -25,6 +25,7 @@ from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
+from overlay_translator.config.languages import SOURCE_LANGUAGES
 from overlay_translator.config.secrets import KeyringSecretStore, SecretName, SecretStoreError
 from overlay_translator.config.settings import TranslatorName, default_models_dir
 from overlay_translator.core.capture import (
@@ -80,7 +81,8 @@ logger = logging.getLogger(__name__)
 DIAGNOSTICS_INTERVAL_MS: Final = 500
 
 type BackendFactory = Callable[[CaptureBackendName], CaptureBackend]
-type OcrEngineFactory = Callable[[OcrSettings], OcrEngine]
+type OcrEngineFactory = Callable[[OcrSettings, str], OcrEngine]
+"""Crea el motor OCR para unos ajustes y el idioma del juego."""
 type TranslatorFactory = Callable[[TranslationSettings, DownloadProgress], Translator | None]
 
 
@@ -129,7 +131,7 @@ class AppController(QObject):
         self._backend_factory: BackendFactory = backend_factory or _default_backend_factory
         resolved_models_dir = models_dir or default_models_dir()
         self._ocr_factory: OcrEngineFactory = ocr_factory or (
-            lambda ocr: create_ocr_engine(ocr, resolved_models_dir)
+            lambda ocr, language: create_ocr_engine(ocr, resolved_models_dir, language)
         )
         self._secrets: SecretStore = secrets or KeyringSecretStore()
         secret_store = self._secrets
@@ -393,13 +395,26 @@ class AppController(QObject):
         )
 
     def set_translation_settings(self, translation: TranslationSettings) -> None:
-        """Aplica nuevos ajustes de traducción y reinicia solo ese hilo."""
-        if translation == self._settings.translation:
+        """Aplica nuevos ajustes de traducción y reinicia solo ese hilo.
+
+        Si cambia el idioma del juego se reinicia también el OCR, que lo usa.
+        """
+        old = self._settings.translation
+        if translation == old:
             return
         self._update_settings(self._settings.model_copy(update={"translation": translation}))
         self._cache.resize(translation.cache_size)
-        if self._ocr_results is not None:
+        if translation.source_language != old.source_language and self._frames is not None:
+            self._restart_ocr(self._frames)
+        elif self._ocr_results is not None:
             self._restart_translation(self._ocr_results)
+
+    def set_source_language(self, code: str) -> None:
+        """Cambia el idioma del juego (OCR, traducción y reglas propias del idioma)."""
+        if code not in SOURCE_LANGUAGES:
+            logger.warning("Idioma del juego no admitido: %s", code)
+            return
+        self.set_translation_settings(self._settings.translation.with_source(code))
 
     def show_main_window(self) -> None:
         """Muestra la ventana principal al frente."""
@@ -482,7 +497,9 @@ class AppController(QObject):
         region = capture.region
         if new.capture != old.capture and region is not None:
             self._start_capture(region, force=True)
-        elif new.ocr != old.ocr and self._frames is not None:
+        elif (
+            new.ocr != old.ocr or new.translation.source_language != old.translation.source_language
+        ) and self._frames is not None:
             self._restart_ocr(self._frames)
         elif (new.translation != old.translation or secrets_changed) and (
             self._ocr_results is not None
@@ -547,6 +564,7 @@ class AppController(QObject):
         """Señales que solo tiene la ventana principal."""
         self.main_window.hidden_to_tray.connect(self._on_hidden_to_tray)
         self.main_window.glossary_selected.connect(self.set_active_glossary)
+        self.main_window.source_language_selected.connect(self.set_source_language)
         self._refresh_glossary_list()
 
     def _on_hidden_to_tray(self) -> None:
@@ -576,7 +594,11 @@ class AppController(QObject):
 
     def _ensure_glossary_window(self) -> GlossaryWindow:
         if self._glossary_window is None:
-            self._glossary_window = GlossaryWindow(self._glossaries, self._history)
+            self._glossary_window = GlossaryWindow(
+                self._glossaries,
+                self._history,
+                source_language=self._settings.translation.source_language,
+            )
             self._glossary_window.changed.connect(self._on_glossaries_changed)
             self._glossary_window.active_changed.connect(self.set_active_glossary)
         return self._glossary_window
@@ -618,6 +640,8 @@ class AppController(QObject):
         self.overlay.set_settings(settings.overlay)
         self.tray.apply_settings(settings)
         self.main_window.apply_settings(settings)
+        if self._glossary_window is not None:
+            self._glossary_window.set_source_language(settings.translation.source_language)
         self._save()
 
     def _on_update_checked(self, result: object) -> None:
@@ -699,8 +723,15 @@ class AppController(QObject):
         self._stop_ocr()
         results: LatestSlot[OcrResult] = LatestSlot()
         ocr_settings = self._settings.ocr
+        language = self._settings.translation.source_language
         factory = self._ocr_factory
-        self._ocr = OcrWorker(lambda: factory(ocr_settings), frames, results, ocr_settings)
+        self._ocr = OcrWorker(
+            lambda: factory(ocr_settings, language),
+            frames,
+            results,
+            ocr_settings,
+            language=language,
+        )
         self._ocr_results = results
         self._ocr_failure_reported = False
         self._ocr.start()
@@ -838,7 +869,7 @@ class AppController(QObject):
             return f"Traducción desactivada: {worker.failure}"
         engine = worker.engine_name
         if engine is None:
-            return "Traducción desactivada (solo japonés)"
+            return "Traducción desactivada (solo texto original)"
         progress = worker.download_progress
         if progress is not None:
             return f"{engine}: descargando modelo {progress:.0%}"

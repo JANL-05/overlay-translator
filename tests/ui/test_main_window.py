@@ -85,6 +85,21 @@ def test_user_choices_emit_signals(qtbot: QtBot) -> None:
     with qtbot.waitSignal(window.settings_requested) as settings:
         window.translation_settings_button.click()
     assert settings.args == ["translation"]
+    with qtbot.waitSignal(window.source_language_selected) as source:
+        window.source_combo.activated.emit(window.source_combo.findData("en"))
+    assert source.args == ["en"]
+
+
+def test_game_language_selector_and_furigana(qtbot: QtBot) -> None:
+    window = make(qtbot)
+    assert window.source_combo.currentData() == "ja"
+    assert window.furigana_check.isEnabled()
+
+    english = AppSettings(translation=TranslationSettings().with_source("en"))
+    window.apply_settings(english)
+
+    assert window.source_combo.currentData() == "en"
+    assert not window.furigana_check.isEnabled()
 
 
 def test_buttons_emit_actions(qtbot: QtBot) -> None:

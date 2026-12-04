@@ -203,3 +203,12 @@ def test_vertical_speaker_name_column_is_separate() -> None:
         [line("村長", 300, 10, 30, 70), line("よく来てくれた旅の者よ", 256, 10, 30, 330)]
     )
     assert [block.text for block in blocks] == ["村長", "よく来てくれた旅の者よ"]
+
+
+def test_vertical_detection_can_be_disabled() -> None:
+    tall = line("I", 10, 10, 20, 80)
+    word = line("OK", 40, 10, 20, 80)
+
+    assert build_blocks([word])[0].orientation is TextOrientation.VERTICAL
+    blocks = build_blocks([tall, word], vertical=False)
+    assert all(block.orientation is TextOrientation.HORIZONTAL for block in blocks)
