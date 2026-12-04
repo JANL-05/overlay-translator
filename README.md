@@ -7,7 +7,7 @@
 
 Traductor en tiempo real para videojuegos y aplicaciones sin traducción oficial, en japonés o en inglés. Captura una región de la pantalla, reconoce el texto con OCR, lo traduce y lo superpone en un **overlay transparente y click-through** que no interfiere con el juego.
 
-> **Estado:** `v1.2.0`. Listos la captura de pantalla, el overlay con selector de región y atajos, el OCR de japonés, la traducción con DeepL, Google, un LLM o NLLB local (también en dos pasos a través del inglés), los glosarios por juego (con importación desde VNDB), el historial de diálogos, la ventana principal, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
+> **Estado:** `v1.3.0`. Listos la captura de pantalla (también en juegos con animación), el overlay con selector de región y atajos, el OCR de japonés e inglés, la traducción con DeepL, Google, un LLM o NLLB local (también en dos pasos a través del inglés), los glosarios por juego (con importación desde VNDB), el historial de diálogos, la ventana principal, la ventana de ajustes y el instalador para Windows. Consulta la [hoja de ruta](#hoja-de-ruta).
 
 ## Características previstas
 
@@ -284,7 +284,7 @@ docs/              # arquitectura y decisiones (ADR)
 | `1.0.0` | Módulo 5: ejecutable `.exe` e instalador | ✅ |
 | `1.1.0` | Ventana principal y toda la interfaz excluida del OCR | ✅ |
 | `1.2.0` | Glosarios por juego (manual, historial, CSV, sugerencias y VNDB) y traducción en dos pasos | ✅ |
-| `1.3.0` | Juegos en inglés (OCR, sugerencias y reglas por idioma) | 🚧 |
+| `1.3.0` | Juegos en inglés (OCR, sugerencias y reglas por idioma) y lectura en juegos con animación | ✅ |
 
 ## Licencia
 
