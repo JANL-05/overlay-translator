@@ -8,7 +8,14 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import ValidationError
 
-from overlay_translator.config.languages import LANGUAGES, language
+from overlay_translator.config.languages import (
+    LANGUAGES,
+    SOURCE_LANGUAGES,
+    can_be_vertical,
+    language,
+    ocr_language_candidates,
+    uses_furigana,
+)
 from overlay_translator.config.settings import (
     AppSettings,
     DisplayMode,
@@ -182,3 +189,27 @@ def test_every_language_has_engine_codes() -> None:
         assert entry.deepl_target
         assert "_" in entry.nllb
     assert language("ja").nllb == "jpn_Jpan"
+
+
+def test_game_language_and_pair_validation() -> None:
+    english = TranslationSettings().with_source("en")
+    assert (english.source_language, english.target_language) == ("en", "es")
+
+    to_english = TranslationSettings(target_language="en")
+    assert to_english.with_source("en").target_language == "es"
+    assert english.with_source("ja") == english.model_copy(update={"source_language": "ja"})
+
+    with pytest.raises(ValidationError, match="distinto del idioma del juego"):
+        TranslationSettings(source_language="en", target_language="en")
+    with pytest.raises(ValidationError, match="idioma del juego no admitido"):
+        TranslationSettings(source_language="fr")
+
+
+def test_language_rules() -> None:
+    assert uses_furigana("ja")
+    assert not uses_furigana("en")
+    assert can_be_vertical("ja")
+    assert not can_be_vertical("en")
+    assert ocr_language_candidates("ja") == ("ja",)
+    assert ocr_language_candidates("en")[:2] == ("en", "es")
+    assert set(SOURCE_LANGUAGES) <= set(LANGUAGES)

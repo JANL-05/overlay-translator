@@ -13,6 +13,7 @@ from overlay_translator.ocr.base import (
     OcrEngine,
     OcrEngineUnavailableError,
     OcrError,
+    OcrImage,
     OcrResult,
     TextLine,
 )
@@ -145,3 +146,20 @@ def test_upscale_keeps_screen_coordinates(upscale: float) -> None:
     result = worker.process(FakeOcrEngine(), make_frame(60, 1))
     box = result.blocks[0].box
     assert REGION.contains(box)
+
+
+def test_language_controls_furigana_and_vertical_rules() -> None:
+    class Scripted(FakeOcrEngine):
+        def _recognize(self, image: OcrImage) -> list[TextLine]:
+            return [
+                TextLine("まおう", Region(10, 5, 60, 12), 0.9),
+                TextLine("魔王", Region(10, 20, 60, 30), 0.9),
+            ]
+
+    frame = make_frame(0, 1, Region(0, 0, 100, 80))
+    engine = Scripted()
+    japanese = OcrWorker(lambda: engine, LatestSlot(), LatestSlot(), OcrSettings())
+    english = OcrWorker(lambda: engine, LatestSlot(), LatestSlot(), OcrSettings(), language="en")
+
+    assert [b.text for b in japanese.process(engine, frame).blocks] == ["魔王"]
+    assert "まおう" in english.process(engine, frame).blocks[0].text

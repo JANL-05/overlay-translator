@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from overlay_translator import __version__
+from overlay_translator.config.languages import LANGUAGES, SOURCE_LANGUAGES, uses_furigana
 from overlay_translator.ui.tray import (
     DISPLAY_CHOICES,
     OCR_CHOICES,
@@ -82,6 +83,8 @@ class MainWindow(QWidget):
     history_requested = Signal()
     glossary_requested = Signal()
     glossary_selected = Signal(str)
+    source_language_selected = Signal(str)
+    """Código del idioma del juego elegido (``ja``, ``en``)."""
     """Glosario activo elegido (``""`` = ninguno)."""
     diagnostics_toggled = Signal(bool)
     ocr_choice_selected = Signal(str)
@@ -158,6 +161,13 @@ class MainWindow(QWidget):
         self.apply_settings(settings)
 
     def _build_options_box(self) -> QGroupBox:
+        self.source_combo = QComboBox(self)
+        self.source_combo.setToolTip("Idioma del texto del juego: decide cómo se lee y se traduce")
+        for code in SOURCE_LANGUAGES:
+            self.source_combo.addItem(LANGUAGES[code].label, code)
+        self.source_combo.activated.connect(
+            lambda index: self.source_language_selected.emit(str(self.source_combo.itemData(index)))
+        )
         self.display_combo = QComboBox(self)
         for key, label, _mode, _position in DISPLAY_CHOICES:
             self.display_combo.addItem(label, key)
@@ -208,6 +218,7 @@ class MainWindow(QWidget):
 
         box = QGroupBox("Traducción en pantalla", self)
         form = QFormLayout(box)
+        form.addRow("Idioma del juego", self.source_combo)
         form.addRow("Modo de visualización", self.display_combo)
         form.addRow("Motor OCR", self.ocr_combo)
         form.addRow("Traducción", translation_row)
@@ -233,6 +244,10 @@ class MainWindow(QWidget):
             self.ocr_combo, ocr_choice_key(settings.ocr.engine, settings.ocr.model)
         )
         _select_data_silently(self.translation_combo, settings.translation.engine.value)
+        source = settings.translation.source_language
+        _select_data_silently(self.source_combo, source)
+        # El furigana solo existe en japonés: en otro idioma el filtro no hace nada.
+        self.furigana_check.setEnabled(uses_furigana(source))
         _set_checked_silently(self.match_colors_check, overlay.match_text_colors)
         _set_checked_silently(self.furigana_check, settings.ocr.filter_furigana)
         _set_checked_silently(self.diagnostics_check, overlay.show_diagnostics)

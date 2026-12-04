@@ -13,10 +13,17 @@ import logging
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Final
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from overlay_translator.config.hotkeys import HotkeyParseError, parse_hotkey
-from overlay_translator.config.languages import LANGUAGES
+from overlay_translator.config.languages import LANGUAGES, SOURCE_LANGUAGES
 from overlay_translator.config.paths import app_paths
 from overlay_translator.core.capture.factory import CaptureBackendName
 from overlay_translator.core.models import Region
@@ -223,6 +230,7 @@ class TranslationSettings(_Section):
 
     engine: TranslatorName = TranslatorName.DEEPL
     source_language: str = "ja"
+    """Idioma del juego: decide también el OCR y las reglas propias de cada idioma."""
     target_language: str = "es"
     timeout_s: Annotated[float, Field(gt=0, le=120)] = 15.0
     context_lines: Annotated[int, Field(ge=0, le=20)] = 4
@@ -241,13 +249,41 @@ class TranslationSettings(_Section):
             and self.pivot.language not in {self.source_language, self.target_language}
         )
 
-    @field_validator("source_language", "target_language")
+    @field_validator("source_language")
+    @classmethod
+    def _check_source(cls, value: str) -> str:
+        if value not in SOURCE_LANGUAGES:
+            msg = f"idioma del juego no admitido {value!r}; usa uno de {list(SOURCE_LANGUAGES)}"
+            raise ValueError(msg)
+        return value
+
+    @field_validator("target_language")
     @classmethod
     def _check_language(cls, value: str) -> str:
         if value not in LANGUAGES:
             msg = f"idioma no admitido {value!r}; usa uno de {sorted(LANGUAGES)}"
             raise ValueError(msg)
         return value
+
+    @model_validator(mode="after")
+    def _check_pair(self) -> TranslationSettings:
+        if self.source_language == self.target_language:
+            msg = "el idioma de destino debe ser distinto del idioma del juego"
+            raise ValueError(msg)
+        return self
+
+    def with_source(self, code: str) -> TranslationSettings:
+        """Copia con otro idioma del juego.
+
+        Si el destino coincidía con el nuevo idioma, pasa a español (o a inglés si el
+        juego está en español), para que el par siga siendo válido.
+        """
+        target = self.target_language
+        if target == code:
+            target = "es" if code != "es" else "en"
+        return type(self).model_validate(
+            self.model_dump() | {"source_language": code, "target_language": target}
+        )
 
 
 class UpdateSettings(_Section):

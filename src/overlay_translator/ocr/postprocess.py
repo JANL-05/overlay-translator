@@ -292,8 +292,13 @@ def build_blocks(
     *,
     min_score: float = 0.0,
     remove_furigana: bool = True,
+    vertical: bool = True,
 ) -> tuple[TextBlock, ...]:
-    """Convierte líneas crudas del motor en bloques listos para traducir."""
+    """Convierte líneas crudas del motor en bloques listos para traducir.
+
+    ``vertical=False`` trata todas las líneas como horizontales: en inglés una
+    caja alta y estrecha (una palabra corta con letra grande) no es una columna.
+    """
     cleaned: list[TextLine] = []
     for line in lines:
         text = normalize_text(line.text)
@@ -304,7 +309,9 @@ def build_blocks(
                 text=text,
                 box=line.box,
                 score=line.score,
-                orientation=orientation_of(line.box, text),
+                orientation=(
+                    orientation_of(line.box, text) if vertical else TextOrientation.HORIZONTAL
+                ),
             )
         )
     if remove_furigana:

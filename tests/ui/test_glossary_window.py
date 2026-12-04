@@ -364,3 +364,26 @@ def test_vndb_dialog_lists_glossaries(qtbot: QtBot, window: GlossaryWindow) -> N
 
     assert dialog.glossary_combo.findText("Juego") >= 0
     assert window.vndb_button.isEnabled()
+
+
+def test_english_games_disable_vndb_and_use_english_suggestions(
+    qtbot: QtBot, store: GlossaryStore
+) -> None:
+    database = Database(None)
+    history = HistoryStore(database)
+    history.add([("Elder: Welcome.", "Anciano: Bienvenido."), ("Elder: Go.", "Anciano: Ve.")], "X")
+    store.create("Game")
+    widget = GlossaryWindow(store, history, vndb=NoNetwork(), source_language="en")
+    qtbot.addWidget(widget)
+    widget.present(select="Game")
+    try:
+        assert widget.source_language == "en"
+        assert not widget.vndb_button.isEnabled()
+        assert "japonés" in widget.vndb_button.toolTip()
+        assert [s.source for s in widget.suggestions()] == ["Elder"]
+
+        widget.set_source_language("ja")
+        assert widget.vndb_button.isEnabled()
+        assert widget.suggestions() == []
+    finally:
+        database.close()

@@ -11,6 +11,15 @@ ocupe memoria):
 3. **Katakana:** palabras en katakana repetidas (nombres extranjeros, lugares,
    técnicas). Pesan menos porque también hay préstamos comunes (ドア, テレビ).
 
+En inglés las señales son otras:
+
+1. **Hablante:** un nombre seguido de dos puntos al empezar la línea
+   («Elder: Welcome…»).
+2. **Tratamiento:** el nombre después de *Mr.*, *Lady*, *Captain*, *King*…
+3. **Mayúscula:** palabras en mayúscula que no empiezan frase («…the Iron
+   Keep…») y siglas (HP, MP), sin las que son mayúscula por regla (*I*, días,
+   meses).
+
 Cada frase suma a un candidato el peso de la señal más fuerte que lo encontró
 en ella; solo se proponen los que aparecen en varias frases.
 
@@ -85,12 +94,66 @@ _COMMON_WITH_HONORIFIC: Final = frozenset(
 """Palabras comunes que llevan tratamiento sin ser nombres (皆さん, 王様, お兄さん…)."""
 
 
+_EN_WORD: Final = r"[A-Z][a-z]+(?:['\u2019][a-z]+)?"
+_EN_NAME: Final = rf"{_EN_WORD}(?: {_EN_WORD}){{0,2}}"
+_EN_TITLES: Final = (
+    "Mr|Mrs|Ms|Miss|Dr|Lord|Lady|Sir|Dame|King|Queen|Prince|Princess|Captain|General|"
+    "Commander|Master|Professor|Father|Mother|Sister|Brother|Aunt|Uncle|Elder|Saint"
+)
+_EN_SPEAKER_RE: Final = re.compile(rf"^\s*\[?({_EN_NAME})\]?\s*:\s*\S")
+_EN_TITLE_RE: Final = re.compile(rf"\b(?:{_EN_TITLES})\.? ({_EN_NAME})")
+_EN_CAPITALIZED_RE: Final = re.compile(rf"\b(?:{_EN_NAME}|[A-Z]{{2,6}})\b")
+_EN_SENTENCE_END: Final = re.compile(r"(?:^|[.!?…:;\"“”(\[—-])\s*$")
+_EN_TITLE_WORDS: Final = frozenset(_EN_TITLES.split("|"))
+_EN_LEADING: Final = frozenset(
+    {"The", "A", "An", "My", "Our", "Your", "His", "Her", "Their", "This", "That"}
+)
+"""Palabras que, al empezar frase, preceden a un nombre («The Iron Keep»)."""
+_EN_COMMON: Final = frozenset(
+    {
+        "I",
+        "I'm",
+        "I'll",
+        "I've",
+        "I'd",
+        "OK",
+        "Okay",
+        "Oh",
+        "Mr",
+        "Mrs",
+        "Ms",
+        "Dr",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    }
+)
+"""Palabras que van en mayúscula por regla, no por ser nombres."""
+
+
 class SuggestionKind(StrEnum):
     """Señal que hizo proponer un término, de más a menos fiable."""
 
     SPEAKER = "hablante"
     HONORIFIC = "tratamiento"
     KATAKANA = "katakana"
+    CAPITALIZED = "mayúscula"
 
     @property
     def weight(self) -> int:
@@ -102,6 +165,7 @@ _WEIGHTS: Final = {
     SuggestionKind.SPEAKER: 3,
     SuggestionKind.HONORIFIC: 2,
     SuggestionKind.KATAKANA: 1,
+    SuggestionKind.CAPITALIZED: 1,
 }
 
 
@@ -131,8 +195,10 @@ def _is_valid(term: str) -> bool:
     return len(term) >= 1 and any(char != "ー" for char in term)
 
 
-def find_candidates(text: str) -> dict[str, SuggestionKind]:
-    """Candidatos de una frase con su señal más fuerte."""
+def find_candidates(text: str, language: str = "ja") -> dict[str, SuggestionKind]:
+    """Candidatos de una frase con su señal más fuerte, según el idioma del juego."""
+    if language != "ja":
+        return _find_latin(text)
     found: dict[str, SuggestionKind] = {}
 
     def add(term: str, kind: SuggestionKind) -> None:
@@ -155,6 +221,43 @@ def find_candidates(text: str) -> dict[str, SuggestionKind]:
     return found
 
 
+def _strip_possessive(term: str) -> str:
+    for suffix in ("'s", "\u2019s"):  # apóstrofo recto o tipográfico
+        if term.endswith(suffix):
+            return term[: -len(suffix)]
+    return term
+
+
+def _find_latin(text: str) -> dict[str, SuggestionKind]:
+    found: dict[str, SuggestionKind] = {}
+
+    def add(term: str, kind: SuggestionKind) -> None:
+        term = _strip_possessive(term.strip())
+        if not term or term in _EN_COMMON:
+            return
+        current = found.get(term)
+        if current is None or kind.weight > current.weight:
+            found[term] = kind
+
+    for match in _EN_CAPITALIZED_RE.finditer(text):
+        words = match.group(0).split(" ")
+        if _EN_SENTENCE_END.search(text[: match.start()]):
+            # Empieza frase: solo cuenta lo que sigue a un artículo o posesivo.
+            if words[0] not in _EN_LEADING:
+                continue
+            words = words[1:]
+        while words and words[0].rstrip(".") in _EN_TITLE_WORDS:
+            words = words[1:]  # «Lord Varkas» → la señal de tratamiento da «Varkas»
+        if words:
+            add(" ".join(words), SuggestionKind.CAPITALIZED)
+    for match in _EN_TITLE_RE.finditer(text):
+        add(match.group(1), SuggestionKind.HONORIFIC)
+    speaker = _EN_SPEAKER_RE.match(text)
+    if speaker is not None:
+        add(speaker.group(1), SuggestionKind.SPEAKER)
+    return found
+
+
 def _shorten(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= EXAMPLE_LENGTH else text[: EXAMPLE_LENGTH - 1] + "…"
@@ -166,6 +269,7 @@ def suggest_terms(
     exclude: Iterable[str] = (),
     min_count: int = DEFAULT_MIN_COUNT,
     limit: int = DEFAULT_LIMIT,
+    language: str = "ja",
 ) -> list[TermSuggestion]:
     """Términos candidatos ordenados de más a menos probables.
 
@@ -180,7 +284,7 @@ def suggest_terms(
     kinds: dict[str, set[SuggestionKind]] = {}
     examples: dict[str, HistoryEntry] = {}
     for entry in entries:
-        for term, kind in find_candidates(entry.source).items():
+        for term, kind in find_candidates(entry.source, language).items():
             if term.casefold() in excluded:
                 continue
             counts[term] += 1
