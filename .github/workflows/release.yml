@@ -60,7 +60,7 @@ jobs:
           uv run --group build python scripts/build.py @buildArgs
 
       - name: Guardar artefactos
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: overlay-translator-windows
           path: |
